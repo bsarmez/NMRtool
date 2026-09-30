@@ -4,108 +4,171 @@ import os
 import re
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                              QHBoxLayout, QLabel, QLineEdit, QComboBox, 
-                             QPushButton, QTableWidget, QTableWidgetItem, QMessageBox, QDialog)
+                             QPushButton, QTableWidget, QTableWidgetItem, QMessageBox, QDialog, QHeaderView)
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QPixmap
 
 class PropertyDialog(QDialog):
-    def __init__(self, impurity_name, cas_number, db_path="nmr_impurities.sqlite", parent=None):
+    def __init__(self, impurity_name, cas_number, current_solvent, current_nucleus, db_path="nmr_impurities.sqlite", parent=None):
         super().__init__(parent)
-        self.setWindowTitle(f"Tulajdonságok: {impurity_name}")
-        self.resize(600, 400)
+        self.setWindowTitle(f"Properties & Details: {impurity_name}")
+        self.resize(700, 480)
         
-        # Fő elrendezés (Vízszintes: balra kép, jobbra adatok)
+        self.impurity_name = impurity_name
+        self.cas_number = cas_number
+        self.solvent = current_solvent
+        self.nucleus = current_nucleus
+        self.db_path = db_path
+        
+        # Main layout with tighter margins and spacing
         main_layout = QHBoxLayout(self)
+        main_layout.setContentsMargins(12, 12, 12, 12)
+        main_layout.setSpacing(12)
         
-        # --- BAL OLDAL: 2D Szerkezeti kép ---
+        # --- LEFT SIDE: 2D Structure Image ---
         left_layout = QVBoxLayout()
-        self.image_label = QLabel("Nincs szerkezeti kép")
-        self.image_label.setFixedSize(250, 250)
+        left_layout.setSpacing(4)
+        
+        self.image_label = QLabel("No structure image")
+        self.image_label.setFixedSize(230, 230)
         self.image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.image_label.setStyleSheet("border: 1px solid #ccc; background-color: #fafafa; border-radius: 4px;")
         
-        props = self.fetch_properties(cas_number, db_path)
+        props = self.fetch_properties()
         
         if props and props.get('image_blob'):
             pixmap = QPixmap()
             pixmap.loadFromData(props['image_blob'])
-            
-            # 1. Kivágjuk a pixmap-ból a külső fehér margók egy részét (crop), 
-            # hogy csak a belső, releváns molekula terület maradjon nagyobban:
             w = pixmap.width()
             h = pixmap.height()
-            # Levágunk a szélekből 15%-ot, hogy "bezoomoljon" a molekulára
             margin_x = int(w * 0.12)
             margin_y = int(h * 0.12)
             cropped_pixmap = pixmap.copy(margin_x, margin_y, w - (2 * margin_x), h - (2 * margin_y))
-            
-            # 2. Nagyobbra skálázzuk (pl. 280x280-as méretre simított minőséggel)
-            scaled_pixmap = cropped_pixmap.scaled(280, 280, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            scaled_pixmap = cropped_pixmap.scaled(220, 220, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
             self.image_label.setPixmap(scaled_pixmap)
-                        
+            
         left_layout.addWidget(self.image_label)
         left_layout.addStretch()
         
-        # --- JOBB OLDAL: Adatok egymás alatt ---
+        # --- RIGHT SIDE: Properties + Shift List ---
         right_layout = QVBoxLayout()
+        right_layout.setSpacing(6)
         
-        formula = props.get('formula', '') if props else ''
-        formula_html = f" <i>({formula})</i>" if formula else ""
+        # Format formula with proper subscripts (e.g., C2H6O -> C₂H₆O)
+        raw_formula = props.get('formula', '') if props else ''
+        formatted_formula = self.to_subscript(raw_formula) if raw_formula else ''
+        formula_html = f" <i>({formatted_formula})</i>" if formatted_formula else ""
         
         title_lbl = QLabel(f"<h2>{impurity_name}{formula_html}</h2>")
         title_lbl.setWordWrap(True)
         right_layout.addWidget(title_lbl)
         
-        cas_disp = cas_number if cas_number else 'Not available'
-        right_layout.addWidget(QLabel(f"<b>CAS number:</b> {cas_disp}"))
-        right_layout.addWidget(QLabel("hr").__class__()) # Elválasztó helyett vonal vagy sima térköz
+        cas_disp = cas_number if cas_number else 'Not specified'
         
-        if props:
-            right_layout.addWidget(QLabel(f"<b>Formula:</b> {props.get('formula', 'N/A')}"))
-            right_layout.addWidget(QLabel(f"<b>Melting point:</b> {props.get('melting_point', 'N/A')}"))
-            right_layout.addWidget(QLabel(f"<b>Boiling point:</b> {props.get('boiling_point', 'N/A')}"))
-            right_layout.addWidget(QLabel(f"<b>Density:</b> {props.get('density', 'N/A')}"))
-            right_layout.addWidget(QLabel(f"<b>Flash point:</b> {props.get('flash_point', 'N/A')}"))
+        props_text = f"""
+            <b>CAS Number:</b> {cas_disp}<br>
+            <b>Molecular Formula:</b> {formatted_formula if formatted_formula else 'N/A'}<br>
+            <b>Melting Point:</b> {props.get('melting_point', 'N/A') if props else 'N/A'}<br>
+            <b>Boiling Point:</b> {props.get('boiling_point', 'N/A') if props else 'N/A'}<br>
+            <b>Density:</b> {props.get('density', 'N/A') if props else 'N/A'}<br>
+            <b>Flash Point:</b> {props.get('flash_point', 'N/A') if props else 'N/A'}
+        """
+        props_lbl = QLabel(props_text)
+        right_layout.addWidget(props_lbl)
+        
+        # --- SHIFT TABLE SECTION ---
+        formatted_nucleus = self.to_superscript(self.nucleus)
+        formatted_solvent = self.to_subscript(self.solvent)
+        nucleus_label_text = f"{formatted_nucleus} Shifts ({formatted_solvent}):"
+        right_layout.addWidget(QLabel(f"<b>{nucleus_label_text}</b>"))
+        
+        self.shift_table = QTableWidget()
+        self.shift_table.setColumnCount(3 if self.nucleus == "1H" else 2)
+        if self.nucleus == "1H":
+            self.shift_table.setHorizontalHeaderLabels(["Atom Group", "Multiplicity", "Shift (ppm)"])
         else:
-            right_layout.addWidget(QLabel("<i>No local properties saved for this compound.</i>"))
+            self.shift_table.setHorizontalHeaderLabels(["Atom Group", "Shift (ppm)"])
             
-        right_layout.addStretch()
+        self.shift_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.shift_table.setMaximumHeight(130)
+        self.load_shifts_to_table()
         
-        # Bezárás gomb alulra
+        right_layout.addWidget(self.shift_table)
+        
+        # Close button at the bottom
         btn_close = QPushButton("Close")
         btn_close.clicked.connect(self.accept)
         right_layout.addWidget(btn_close)
         
-        # Panelek összeillesztése
         main_layout.addLayout(left_layout)
         main_layout.addLayout(right_layout)
 
-    def fetch_properties(self, cas_number, db_path):
-        if not cas_number:
+    def fetch_properties(self):
+        if not self.cas_number:
             return None
-        with sqlite3.connect(db_path) as conn:
+        with sqlite3.connect(self.db_path) as conn:
             cursor = conn.cursor()
             cursor.execute("""
                 SELECT formula, melting_point, boiling_point, density, flash_point, structure_image 
                 FROM properties WHERE cas_number = ?
-            """, (cas_number,))
+            """, (self.cas_number,))
             row = cursor.fetchone()
             if row:
                 return {
-                    "formula": row[0],
-                    "melting_point": row[1],
-                    "boiling_point": row[2],
-                    "density": row[3],
-                    "flash_point": row[4],
-                    "image_blob": row[5]
+                    "formula": row[0], "melting_point": row[1], "boiling_point": row[2],
+                    "density": row[3], "flash_point": row[4], "image_blob": row[5]
                 }
         return None
 
+    def load_shifts_to_table(self):
+        with sqlite3.connect(self.db_path) as conn:
+            cursor = conn.cursor()
+            query = """
+                SELECT atom_group, multiplicity, shift 
+                FROM shifts 
+                WHERE impurity = ? AND solvent = ? AND nucleus = ?
+            """
+            cursor.execute(query, (self.impurity_name, self.solvent, self.nucleus))
+            rows = cursor.fetchall()
+            
+        self.shift_table.setRowCount(len(rows))
+        for r_idx, r_data in enumerate(rows):
+            raw_group = str(r_data[0] or "")
+            formatted_group = self.format_atom_group(raw_group)
+            
+            if self.nucleus == "1H":
+                self.shift_table.setItem(r_idx, 0, QTableWidgetItem(formatted_group))
+                self.shift_table.setItem(r_idx, 1, QTableWidgetItem(str(r_data[1] or "-")))
+                self.shift_table.setItem(r_idx, 2, QTableWidgetItem(str(r_data[2] or "")))
+            else:
+                self.shift_table.setItem(r_idx, 0, QTableWidgetItem(formatted_group))
+                self.shift_table.setItem(r_idx, 1, QTableWidgetItem(str(r_data[2] or "")))
+    
+    def format_atom_group(self, text):
+        if not text:
+            return ""
+        parts = re.split(r'(\([^)]+\))', text)
+        return "".join([part if (part.startswith('(') and part.endswith(')')) else self.to_subscript(part) for part in parts])
+
+    def to_subscript(self, text):
+        if not text:
+            return ""
+        normal = "0123456789"
+        subscript = "₀₁₂₃₄₅₆₇₈₉"
+        return text.translate(str.maketrans(normal, subscript))
+    
+    def to_superscript(self, text):
+        if not text:
+            return ""
+        normal = "0123456789"
+        superscript = "⁰¹²³⁴⁵⁶⁷⁸⁹"
+        return text.translate(str.maketrans(normal, superscript))
+    
 class NMRApp(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("NMR Chemical Shift Impurity Finder")
-        self.resize(800, 500)
+        self.resize(850, 520)
         
         self.db_path = "nmr_impurities.sqlite"
         
@@ -121,7 +184,6 @@ class NMRApp(QMainWindow):
         self.setCentralWidget(main_widget)
         layout = QVBoxLayout(main_widget)
         
-        # Control Panel Layout
         control_layout = QHBoxLayout()
         
         self.nucleus_combo = QComboBox()
@@ -158,7 +220,6 @@ class NMRApp(QMainWindow):
         control_layout.addWidget(self.help_btn)
         control_layout.addWidget(self.about_btn)
         
-        # Results Table Widget
         self.table = QTableWidget()
         self.table.setColumnCount(4)
         self.table.setHorizontalHeaderLabels(["Impurity", "Atom Group", "Multiplicity", "Shift (ppm)"])
@@ -166,13 +227,12 @@ class NMRApp(QMainWindow):
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         
-        # Dupla kattintás esemény a tulajdonságok ablak megnyitásához
         self.table.doubleClicked.connect(self.open_properties)
         
         layout.addLayout(control_layout)
         layout.addWidget(self.table)
         
-        hint_label = QLabel("<i>Tip: Double click any result to open the detailed properties window with the 2D structure and physicochemical data!</i>")
+        hint_label = QLabel("<i>Tip: Double-click any row to open detailed properties, 2D structure, and solvent-filtered shifts!</i>")
         layout.addWidget(hint_label)
 
     def load_solvents(self):
@@ -181,11 +241,8 @@ class NMRApp(QMainWindow):
                 cursor = conn.cursor()
                 cursor.execute("SELECT DISTINCT solvent FROM shifts ORDER BY solvent")
                 solvents = [row[0] for row in cursor.fetchall()]
-                
                 for sol in solvents:
-                    formatted_sol = self.to_subscript(sol)
-                    self.solvent_combo.addItem(formatted_sol, sol)
-                    
+                    self.solvent_combo.addItem(self.to_subscript(sol), sol)
         except Exception as e:
             QMessageBox.critical(self, "Database Error", f"Failed to load solvents: {e}")
 
@@ -224,13 +281,11 @@ class NMRApp(QMainWindow):
         self.table.setRowCount(len(results))
         for row_idx, row_data in enumerate(results):
             item_imp = QTableWidgetItem(str(row_data[0]))
-            item_imp.setData(Qt.ItemDataRole.UserRole, row_data[4]) # CAS szám elmentése
+            item_imp.setData(Qt.ItemDataRole.UserRole, row_data[4])
             self.table.setItem(row_idx, 0, item_imp)
             
             raw_group = str(row_data[1]) if row_data[1] else ""
-            formatted_group = self.format_atom_group(raw_group)
-            self.table.setItem(row_idx, 1, QTableWidgetItem(formatted_group))
-            
+            self.table.setItem(row_idx, 1, QTableWidgetItem(self.format_atom_group(raw_group)))
             self.table.setItem(row_idx, 2, QTableWidgetItem(str(row_data[2]) if row_data[2] else "-"))
             self.table.setItem(row_idx, 3, QTableWidgetItem(str(row_data[3])))
 
@@ -240,8 +295,10 @@ class NMRApp(QMainWindow):
         if item:
             impurity_name = item.text()
             cas_number = item.data(Qt.ItemDataRole.UserRole)
+            current_solvent = self.solvent_combo.currentData()
+            current_nucleus = self.nucleus_combo.currentData()
             
-            dialog = PropertyDialog(impurity_name, cas_number, self.db_path, self)
+            dialog = PropertyDialog(impurity_name, cas_number, current_solvent, current_nucleus, self.db_path, self)
             dialog.exec()
 
     def help(self):
@@ -252,20 +309,15 @@ class NMRApp(QMainWindow):
             "3. Enter the target chemical shift in ppm (e.g., 1.55).\n"
             "4. Specify the tolerance (default is ±0.05 ppm).\n"
             "5. Click 'Search' to find matching impurities.\n\n"
-            "💡 Double click any result to open the detailed properties window with the 2D structure and physicochemical data!"
+            "💡 Double-click any row to view its 2D structure, metric physical properties, and filtered shifts."
         )
         QMessageBox.information(self, "Help", help_text)
 
     def about(self):
         about_text = (
             "NMR Chemical Shift Impurity Finder\n"
-            "Version 1.2\n"
-            "Developed by bsarmez@ttk\n\n"
-            "data source:\n"
-            "Gregory R. Fulmer, Alexander J. M. Miller, Nathaniel H. Sherden, Hugo E. Gottlieb, Abraham Nudelman, Brian M. Stoltz, John E. Bercaw, Karen I. Goldberg;\n" 
-            "NMR Chemical Shifts of Trace Impurities: Common Laboratory Solvents, Organics, and Gases in Deuterated Solvents Relevant to the Organometallic Chemist.\n"
-            "Organometallics 10 May 2010; 29 (9): 2176–2179.\n"
-            "https://doi.org/10.1021/om100106e"
+            "Version 1.3\n"
+            "Developed by bsarmez@ttk"
         )
         QMessageBox.information(self, "About", about_text)
     
@@ -273,27 +325,13 @@ class NMRApp(QMainWindow):
         if not text:
             return ""
         parts = re.split(r'(\([^)]+\))', text)
-        formatted_parts = []
-        for part in parts:
-            if part.startswith('(') and part.endswith(')'):
-                formatted_parts.append(part)
-            else:
-                formatted_parts.append(self.to_subscript(part))
-        return "".join(formatted_parts)
+        return "".join([part if (part.startswith('(') and part.endswith(')')) else self.to_subscript(part) for part in parts])
 
     def to_subscript(self, text):
-        if not text:
-            return ""
-        normal = "0123456789"
-        subscript = "₀₁₂₃₄₅₆₇₈₉"
-        return text.translate(str.maketrans(normal, subscript))
+        return text.translate(str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")) if text else ""
 
     def to_superscript(self, text):
-        if not text:
-            return ""
-        normal = "0123456789"
-        superscript = "⁰¹²³⁴⁵⁶⁷⁸⁹"
-        return text.translate(str.maketrans(normal, superscript))
+        return text.translate(str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")) if text else ""
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
