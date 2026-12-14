@@ -217,9 +217,11 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-
+android/*
 data/*
 backup/*
-python/installer_output/*
-python/dist/*
-python/build/*
+installer_output/*
+dist/*
+build/*
+*.spec
+*.iss
