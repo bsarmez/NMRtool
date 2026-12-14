@@ -612,13 +612,18 @@ function formatAtomGroupHTML(text) {
 }
 
 function parseShiftBounds(raw) {
-  if (!raw) return null;
-  const s = String(raw).trim().replace(",", ".");
-  const direct = Number(s);
-  if (!Number.isNaN(direct) && s !== "") return [direct, direct];
-  const nums = (s.match(/-?\d+\.?\d*/g) || []).map(Number);
-  if (nums.length >= 2) return [Math.min(nums[0], nums[1]), Math.max(nums[0], nums[1])];
-  if (nums.length === 1) return [nums[0], nums[0]];
+  if (raw === null || raw === undefined) return null;
+  const s = String(raw).trim().replace(/,/g, ".");
+  if (s === "") return null;
+
+  const parts = s
+    .replace(/(\d)\s*[-–—−]\s*/g, "$1|")
+    .split("|")
+    .map(part => Number(part.trim()))
+    .filter(n => Number.isFinite(n));
+
+  if (parts.length >= 2) return [Math.min(parts[0], parts[1]), Math.max(parts[0], parts[1])];
+  if (parts.length === 1) return [parts[0], parts[0]];
   return null;
 }
 
