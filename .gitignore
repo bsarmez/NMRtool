@@ -228,4 +228,4 @@ build/*
 *.iss
 *.exe
 export_web_data.py
-*.html
+nmr_template.html
