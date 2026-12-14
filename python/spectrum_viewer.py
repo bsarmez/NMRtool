@@ -16,6 +16,8 @@ from PyQt6.QtWidgets import (
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 
+from chem_utils import CITATIONS, resolve_citation, parse_shift_bounds
+
 
 # Common deuterated NMR solvent residual shifts (1H ppm, 13C ppm, 13C multiplicity)
 RESIDUAL_SOLVENTS = {
@@ -67,7 +69,7 @@ class NMRSpectrumDialog(QDialog):
         disp_nuc = self._to_superscript(nucleus)
         disp_solv = self._to_subscript(solvent)
         self.setWindowTitle(f"Simulated {disp_nuc} NMR Spectrum — {impurity_name} ({disp_solv})")
-        self.resize(1040, 540)
+        self.resize(1040, 575)
 
         outer_layout = QVBoxLayout(self)
         outer_layout.setSpacing(6)
@@ -182,6 +184,21 @@ class NMRSpectrumDialog(QDialog):
         status_layout.addWidget(self.lbl_hint)
         outer_layout.addWidget(status_frame)
 
+        # --- DYNAMIC ACS REFERENCE FOOTER ---
+        unique_refs = list(dict.fromkeys(
+            resolve_citation(row[3] if len(row) >= 4 else None)["acs_html"]
+            for row in self.shifts
+        ))
+        if not unique_refs:
+            unique_refs = [CITATIONS["fulmer2010"]["acs_html"]]
+
+        header_word = "References:" if len(unique_refs) > 1 else "Reference:"
+        self.citation_label = QLabel(f"<b>{header_word}</b> " + "<br>".join(unique_refs))
+        self.citation_label.setWordWrap(True)
+        self.citation_label.setOpenExternalLinks(True)
+        self.citation_label.setStyleSheet("color: #57606a; font-size: 11px;")
+        outer_layout.addWidget(self.citation_label)
+
         # --- BOTTOM CLOSE BUTTON ---
         btn_close = QPushButton("Close")
         btn_close.clicked.connect(self.accept)
@@ -222,16 +239,10 @@ class NMRSpectrumDialog(QDialog):
 
     @staticmethod
     def _parse_shift_value(shift_raw) -> float | None:
-        if shift_raw is None:
+        bounds = parse_shift_bounds(shift_raw)
+        if bounds is None:
             return None
-        s = str(shift_raw).strip()
-        try:
-            return float(s)
-        except ValueError:
-            nums = [float(x) for x in re.findall(r"-?\d+\.?\d*", s)]
-            if len(nums) >= 2:
-                return sum(nums[:2]) / 2.0
-            return nums[0] if nums else None
+        return (bounds[0] + bounds[1]) / 2.0
 
     @staticmethod
     def _infer_proton_count(atom_group: str) -> int:
@@ -511,7 +522,7 @@ class NMRSpectrumDialog(QDialog):
             self.reset_zoom()
             return
 
-        if event.button == 1:  # Left-click starts region zoom selection
+        if event.button == 1:
             self._zoom_start_x = event.xdata
             if self._zoom_span is not None:
                 self._zoom_span.remove()
@@ -519,7 +530,7 @@ class NMRSpectrumDialog(QDialog):
                 event.xdata, event.xdata, color="#0969da", alpha=0.18, zorder=10
             )
             self.canvas.draw_idle()
-        elif event.button == 3:  # Right-click starts panning
+        elif event.button == 3:
             self._pan_start_x = event.xdata
 
     def _on_button_release(self, event):
@@ -534,9 +545,8 @@ class NMRSpectrumDialog(QDialog):
                 cur_left, cur_right = ax.get_xlim()
                 min_span = abs(cur_left - cur_right) * 0.005
 
-                # Only zoom if the user dragged a meaningful horizontal span (ignore accidental clicks)
                 if abs(x1 - x0) > min_span:
-                    ax.set_xlim(max(x0, x1), min(x0, x1))  # Maintain high-to-low NMR ppm axis
+                    ax.set_xlim(max(x0, x1), min(x0, x1))
 
             self._zoom_start_x = None
             self.canvas.draw_idle()
@@ -554,7 +564,6 @@ class NMRSpectrumDialog(QDialog):
         freq_mhz = self.freq_spin.value() if self.nucleus == "1H" else (self.freq_spin.value() * 0.25145)
         hz = ppm * freq_mhz
 
-        # Update shaded selection box during left-drag region zoom
         if self._zoom_start_x is not None and event.button == 1:
             if self._zoom_span is not None:
                 self._zoom_span.remove()
@@ -566,14 +575,12 @@ class NMRSpectrumDialog(QDialog):
             self.canvas.draw_idle()
             return
 
-        # Right-click drag panning
         if self._pan_start_x is not None and event.button == 3:
             dx = self._pan_start_x - ppm
             cur_left, cur_right = ax.get_xlim()
             ax.set_xlim(cur_left + dx, cur_right + dx)
             self.canvas.draw_idle()
 
-        # Peak hover inspection
         left, right = ax.get_xlim()
         hover_thresh = abs(left - right) * 0.018
         hovered_desc = ""

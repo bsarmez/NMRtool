@@ -1,13 +1,64 @@
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QPixmap
+from PyQt6.QtGui import QPixmap, QImage
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QTableWidget, QTableWidgetItem, QHeaderView
 )
-from chem_utils import format_atom_group, to_subscript, to_superscript
+from chem_utils import format_atom_group, to_subscript, to_superscript, CITATIONS, resolve_citation
+
 from database import NMRDatabase
 from spectrum_viewer import NMRSpectrumDialog
 
+def _prepare_structure_pixmap(
+    image_blob: bytes, target_size: int = 220, pad_ratio: float = 0.08
+) -> QPixmap:
+    pixmap = QPixmap()
+    pixmap.loadFromData(image_blob)
+    if pixmap.isNull():
+        return pixmap
+
+    img = pixmap.toImage().convertToFormat(QImage.Format.Format_ARGB32)
+    w, h = img.width(), img.height()
+
+    min_x, min_y = w, h
+    max_x, max_y = -1, -1
+
+    for y in range(0, h, 2):
+        for x in range(0, w, 2):
+            c = img.pixelColor(x, y)
+            if c.alpha() > 20 and (c.red() < 245 or c.green() < 245 or c.blue() < 245):
+                if x < min_x:
+                    min_x = x
+                if x > max_x:
+                    max_x = x
+                if y < min_y:
+                    min_y = y
+                if y > max_y:
+                    max_y = y
+
+    if max_x >= min_x and max_y >= min_y:
+        box_w = max_x - min_x + 2
+        box_h = max_y - min_y + 2
+        pad = max(12, int(max(box_w, box_h) * pad_ratio))
+
+        crop_w = min(w, max(box_w + 2 * pad, min(w, target_size)))
+        crop_h = min(h, max(box_h + 2 * pad, min(h, target_size)))
+
+        cx = (min_x + max_x + 2) // 2
+        cy = (min_y + max_y + 2) // 2
+
+        x0 = max(0, min(w - crop_w, cx - crop_w // 2))
+        y0 = max(0, min(h - crop_h, cy - crop_h // 2))
+        cropped = pixmap.copy(x0, y0, crop_w, crop_h)
+    else:
+        cropped = pixmap
+
+    return cropped.scaled(
+        target_size,
+        target_size,
+        Qt.AspectRatioMode.KeepAspectRatio,
+        Qt.TransformationMode.SmoothTransformation,
+    )
 
 class PropertyDialog(QDialog):
     def __init__(
@@ -22,7 +73,7 @@ class PropertyDialog(QDialog):
     ):
         super().__init__(parent)
         self.setWindowTitle(f"Properties & Details: {impurity_name}")
-        self.resize(700, 480)
+        self.resize(700, 520)
 
         self.impurity_name = impurity_name
         self.cas_number = cas_number
@@ -51,18 +102,10 @@ class PropertyDialog(QDialog):
         self.structure_pixmap = None
 
         if props and props.get("image_blob"):
-            pixmap = QPixmap()
-            pixmap.loadFromData(props["image_blob"])
-            w, h = pixmap.width(), pixmap.height()
-            margin_x, margin_y = int(w * 0.12), int(h * 0.12)
-            cropped = pixmap.copy(margin_x, margin_y, w - 2 * margin_x, h - 2 * margin_y)
-            scaled = cropped.scaled(
-                220, 220,
-                Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.SmoothTransformation,
-            )
-            self.image_label.setPixmap(scaled)
-            self.structure_pixmap = scaled
+            scaled = _prepare_structure_pixmap(props["image_blob"], target_size=220)
+            if not scaled.isNull():
+                self.image_label.setPixmap(scaled)
+                self.structure_pixmap = scaled
 
         left_layout.addWidget(self.image_label)
         left_layout.addStretch()
@@ -105,6 +148,21 @@ class PropertyDialog(QDialog):
         self.shift_table.setMaximumHeight(130)
         self.load_shifts_to_table()
         right_layout.addWidget(self.shift_table)
+
+        # --- DYNAMIC ACS REFERENCE FOOTER ---
+        unique_refs = list(dict.fromkeys(
+            resolve_citation(row[3] if len(row) >= 4 else None)["acs_html"]
+            for row in self.shifts
+        ))
+        if not unique_refs:
+            unique_refs = [CITATIONS["fulmer2010"]["acs_html"]]
+
+        header_word = "References:" if len(unique_refs) > 1 else "Reference:"
+        self.citation_label = QLabel(f"<b>{header_word}</b> " + "<br>".join(unique_refs))
+        self.citation_label.setWordWrap(True)
+        self.citation_label.setOpenExternalLinks(True)
+        self.citation_label.setStyleSheet("color: #57606a; font-size: 11px; margin-top: 2px;")
+        right_layout.addWidget(self.citation_label)
 
         btn_show_spectra = QPushButton("Show NMR Spectra")
         btn_show_spectra.setEnabled(bool(self.shifts))

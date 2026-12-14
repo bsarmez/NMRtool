@@ -1,6 +1,7 @@
 import sqlite3
 from pathlib import Path
 from chem_utils import parse_shift_bounds
+import sys
 
 
 class NMRDatabase:
@@ -10,7 +11,7 @@ class NMRDatabase:
                 base_dir = Path(sys._MEIPASS)
             else:
                 base_dir = Path(__file__).resolve().parent
-            self.db_path = base_dir / "data" / "nmr_impurities.sqlite"
+            self.db_path = base_dir / "data" / "nmr_impurities_updated.sqlite"
         else:
             self.db_path = Path(db_path)
 
@@ -19,6 +20,10 @@ class NMRDatabase:
 
     def _connect(self) -> sqlite3.Connection:
         return sqlite3.connect(self.db_path)
+    
+    def _has_source_column(self, table: str = "shifts") -> bool:
+        cols = [r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")]
+        return "source" in cols
 
     def get_solvents(self) -> list[str]:
         with self._connect() as conn:
