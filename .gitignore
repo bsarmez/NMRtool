@@ -227,3 +227,5 @@ build/*
 *.spec
 *.iss
 *.exe
+export_web_data.py
+*.html
