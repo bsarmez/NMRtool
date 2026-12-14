@@ -229,3 +229,5 @@ build/*
 *.exe
 export_web_data.py
 nmr_template.html
+NMRImpurityFinder.html
+settings.json
