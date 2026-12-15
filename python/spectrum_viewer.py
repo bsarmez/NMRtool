@@ -1,4 +1,10 @@
 import os
+from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QPixmap
+from PyQt6.QtWidgets import (
+    QDialog, QVBoxLayout, QHBoxLayout, QLabel, QSpinBox,
+    QPushButton, QCheckBox, QFrame, QFileDialog
+)
 os.environ.setdefault("QT_API", "pyqt6")
 
 import math
@@ -7,12 +13,6 @@ import numpy as np
 import matplotlib
 matplotlib.use("QtAgg")
 
-from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QPixmap
-from PyQt6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QLabel, QSpinBox,
-    QPushButton, QCheckBox, QFrame, QFileDialog
-)
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 
@@ -255,23 +255,68 @@ class NMRSpectrumDialog(QDialog):
             return 1
         return 1
 
-    @staticmethod
-    def _multiplet_pattern(mult: str) -> list[int]:
-        m = (mult or "s").strip().lower()
-        mapping = {
-            "s": [1],
-            "br s": [1],
-            "br": [1],
-            "d": [1, 1],
-            "t": [1, 2, 1],
-            "q": [1, 3, 3, 1],
-            "quint": [1, 4, 6, 4, 1],
-            "pent": [1, 4, 6, 4, 1],
-            "sext": [1, 5, 10, 10, 5, 1],
-            "sept": [1, 6, 15, 20, 15, 6, 1],
-            "m": [1, 2, 3, 2, 1],
+   @classmethod
+    def _synthesize_multiplet(
+        cls, mult: str, default_j_hz: float = 7.0, range_span_ppm: float = 0.0, freq_mhz: float = 400.0
+    ) -> list[tuple[float, float]]:
+        """Parse 'd, 7.0', 'dd, 7.6, 1.8', 'br s', 'app t', etc. into (offset_ppm, weight) pairs."""
+        raw = (mult or "s").strip().lower()
+        cleaned = re.sub(r"\b(app(?:arent)?|br(?:oad)?|obsc(?:ured)?)\b\.?", " ", raw)
+        cleaned = re.sub(r"\bhz\b", " ", cleaned).strip()
+
+        j_values = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", cleaned)]
+        code_match = re.match(r"([a-z]+)", cleaned)
+        code = code_match.group(1) if code_match else "s"
+
+        word_to_n = {
+            "s": [1], "singlet": [1],
+            "d": [2], "doublet": [2],
+            "t": [3], "triplet": [3],
+            "q": [4], "quartet": [4],
+            "quint": [5], "pent": [5], "quintet": [5], "pentet": [5],
+            "sext": [6], "sextet": [6],
+            "sept": [7], "septet": [7],
+            "oct": [8], "octet": [8],
+            "non": [9], "nonet": [9],
+            "m": [-1], "multiplet": [-1],
         }
-        return mapping.get(m, [1])
+
+        if code in word_to_n:
+            n_list = word_to_n[code]
+        elif all(ch in "dtq" for ch in code):
+            letter_map = {"d": 2, "t": 3, "q": 4}
+            n_list = [letter_map[ch] for ch in code]
+        else:
+            n_list = [1]
+
+        if n_list == [-1]:
+            weights = [1, 2, 3, 2, 1]
+            tot = sum(weights)
+            step_ppm = (range_span_ppm / 4.0) if range_span_ppm > 0.02 else (
+                (j_values[0] if j_values else default_j_hz) / freq_mhz
+            )
+            return [((i - 2.0) * step_ppm, w / tot) for i, w in enumerate(weights)]
+
+        lines: list[tuple[float, float]] = [(0.0, 1.0)]
+        for step_idx, n_lines in enumerate(n_list):
+            if n_lines <= 1:
+                continue
+            j_hz = (
+                j_values[step_idx]
+                if step_idx < len(j_values)
+                else (j_values[-1] if j_values else default_j_hz)
+            )
+            j_ppm = j_hz / freq_mhz
+            pascal = [math.comb(n_lines - 1, k) for k in range(n_lines)]
+            tot_p = sum(pascal)
+            next_lines: list[tuple[float, float]] = []
+            for base_ppm, base_w in lines:
+                for k, p_w in enumerate(pascal):
+                    offset = base_ppm + (k - (n_lines - 1) / 2.0) * j_ppm
+                    next_lines.append((offset, base_w * (p_w / tot_p)))
+            lines = next_lines
+
+        return lines
 
     def _lookup_residual_solvent(self):
         norm = self.solvent.strip()
@@ -309,9 +354,11 @@ class NMRSpectrumDialog(QDialog):
             raw_group = str(row[0] or "")
             disp_group = self._format_atom_group(raw_group)
             mult = str(row[1] or "s").strip()
-            center = self._parse_shift_value(row[2])
-            if center is None:
+            bounds = parse_shift_bounds(row[2])
+            if bounds is None:
                 continue
+            center = (bounds[0] + bounds[1]) / 2.0
+            span_ppm = bounds[1] - bounds[0]
 
             if center < x_min + 0.5:
                 x_min = math.floor(center - 1.0)
@@ -319,18 +366,23 @@ class NMRSpectrumDialog(QDialog):
                 x_max = math.ceil(center + 1.0)
 
             integral = self._infer_proton_count(raw_group) if is_proton else 1
-            pattern = self._multiplet_pattern(mult) if is_proton else [1]
+            lines = (
+                self._synthesize_multiplet(mult, range_span_ppm=span_ppm, freq_mhz=freq_mhz)
+                if is_proton
+                else [(0.0, 1.0)]
+            )
+            is_broad = is_proton and ("br" in mult.lower())
             is_match = self._is_matched_peak(center, is_proton)
-            valid_peaks.append((center, disp_group, mult, integral, pattern, is_match))
+            valid_peaks.append((center, disp_group, mult, integral, lines, is_broad, is_match))
 
-        if self.target_shift is not None and any(p[5] for p in valid_peaks):
+        if self.target_shift is not None and any(p[6] for p in valid_peaks):
             closest_idx = min(
                 range(len(valid_peaks)),
                 key=lambda i: abs(valid_peaks[i][0] - self.target_shift),
             )
             valid_peaks = [
-                (c, dg, m, integ, pat, i == closest_idx)
-                for i, (c, dg, m, integ, pat, _) in enumerate(valid_peaks)
+                (c, dg, m, integ, lns, br, i == closest_idx)
+                for i, (c, dg, m, integ, lns, br, _) in enumerate(valid_peaks)
             ]
 
         valid_peaks.sort(key=lambda p: p[0], reverse=True)
@@ -339,17 +391,14 @@ class NMRSpectrumDialog(QDialog):
         y_other = np.zeros_like(x)
         y_match = np.zeros_like(x)
 
-        for center, disp_group, mult, integral, pattern, is_match in valid_peaks:
-            n_lines = len(pattern)
-            total_weight = sum(pattern)
-            offsets = [(i - (n_lines - 1) / 2.0) * j_ppm for i in range(n_lines)]
+        for center, disp_group, mult, integral, lines, is_broad, is_match in valid_peaks:
             target_array = y_match if is_match else y_other
-
-            for offset, weight in zip(offsets, pattern):
-                pos = center + offset
-                amp = integral * (weight / total_weight)
-                target_array += amp * (gamma ** 2) / ((x - pos) ** 2 + gamma ** 2)
-
+            peak_gamma = gamma * (2.2 if is_broad else 1.0)
+            for offset_ppm, weight in lines:
+                pos = center + offset_ppm
+                amp = integral * weight
+                target_array += amp * (peak_gamma ** 2) / ((x - pos) ** 2 + peak_gamma ** 2)
+                
         if self.chk_solvent.isChecked():
             res_info = self._lookup_residual_solvent()
             if res_info:
