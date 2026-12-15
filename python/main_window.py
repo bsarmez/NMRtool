@@ -6,7 +6,7 @@ from PyQt6.QtWidgets import (
 from chem_utils import format_atom_group, parse_shift_bounds, to_subscript, to_superscript
 from database import NMRDatabase
 from property_dialog import PropertyDialog
-
+from chem_utils import CITATIONS, resolve_citation
 
 class NMRApp(QMainWindow):
     def __init__(self, db: NMRDatabase):
@@ -63,8 +63,8 @@ class NMRApp(QMainWindow):
         control_layout.addWidget(self.about_btn)
 
         self.table = QTableWidget()
-        self.table.setColumnCount(4)
-        self.table.setHorizontalHeaderLabels(["Impurity", "Atom Group", "Multiplicity", "Shift (ppm)"])
+        self.table.setColumnCount(5)
+        self.table.setHorizontalHeaderLabels(["Impurity", "Atom Group", "Multiplicity", "Shift (ppm)", "Source"])
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
