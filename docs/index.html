@@ -94,7 +94,7 @@
       padding: 8px 10px;
       border: 1px solid var(--border);
       border-radius: 6px;
-      font-size: 16px;
+      font-size: 16px; /* Prevents iOS Safari auto-zoom on focus */
       background: #fff;
       color: var(--text);
     }
@@ -410,7 +410,7 @@
       border-radius: 6px;
       background: #fff;
       user-select: none;
-      touch-action: none;
+      touch-action: none; /* Enables custom 1-finger pan & 2-finger pinch zoom */
     }
     @media (max-width: 600px) {
       .canvas-wrap { height: 260px; }
@@ -638,6 +638,7 @@ function parseShiftBounds(raw) {
   const s = String(raw).trim().replace(/,/g, ".");
   if (s === "") return null;
 
+  // Split only on dashes immediately following a digit so negative shifts stay intact
   const parts = s
     .replace(/(\d)\s*[-–—−]\s*/g, "$1|")
     .split("|")
@@ -659,6 +660,7 @@ window.addEventListener("DOMContentLoaded", () => {
     sel.appendChild(opt);
   });
 
+  // Adapt status bar gesture hint for desktop vs touch screens
   const isTouch = ("ontouchstart" in window) || (navigator.maxTouchPoints > 0);
   if (!isTouch) {
     document.getElementById("gestureHint").textContent =
@@ -675,7 +677,7 @@ function onNucleusChange() {
 
 function runSearch() {
   const shiftInput = document.getElementById("shiftInput");
-  shiftInput.blur();
+  shiftInput.blur(); // Dismiss mobile keyboard so results are immediately visible
 
   const nucleus = document.getElementById("nucleusSelect").value;
   const solvent = document.getElementById("solventSelect").value;
@@ -747,7 +749,7 @@ let specState = {
   xMax: 11.5,
   defaultXMin: -0.5,
   defaultXMax: 11.5,
-  dragMode: null,
+  dragMode: null, // "zoom" | "pan"
   dragStartX: 0,
   dragCurX: 0,
   peakHitboxes: []
@@ -851,16 +853,79 @@ function inferProtonCount(atomGroup) {
   return noParens.includes("H") ? 1 : 1;
 }
 
-function multipletPattern(mult) {
-  const m = (mult || "s").trim().toLowerCase();
-  const map = {
-    "s": [1], "br s": [1], "br": [1],
-    "d": [1, 1], "t": [1, 2, 1], "q": [1, 3, 3, 1],
-    "quint": [1, 4, 6, 4, 1], "pent": [1, 4, 6, 4, 1],
-    "sext": [1, 5, 10, 10, 5, 1], "sept": [1, 6, 15, 20, 15, 6, 1],
-    "m": [1, 2, 3, 2, 1]
+function comb(n, k) {
+  if (k < 0 || k > n) return 0;
+  if (k === 0 || k === n) return 1;
+  let res = 1;
+  for (let i = 1; i <= k; i++) res = (res * (n - i + 1)) / i;
+  return res;
+}
+
+function synthesizeMultiplet(mult, defaultJHz = 7.0, rangeSpanPpm = 0.0, freqMHz = 400.0) {
+  const raw = (mult || "s").trim().toLowerCase();
+  const cleaned = raw
+    .replace(/\b(app(?:arent)?|br(?:oad)?|obsc(?:ured)?)\b\.?/g, " ")
+    .replace(/\bhz\b/g, " ")
+    .trim();
+
+  const jValues = (cleaned.match(/\d+(?:\.\d+)?/g) || []).map(Number);
+  const codeMatch = cleaned.match(/^([a-z]+)/);
+  const code = codeMatch ? codeMatch[1] : "s";
+
+  const wordToN = {
+    "s": [1], "singlet": [1],
+    "d": [2], "doublet": [2],
+    "t": [3], "triplet": [3],
+    "q": [4], "quartet": [4],
+    "quint": [5], "pent": [5], "quintet": [5], "pentet": [5],
+    "sext": [6], "sextet": [6],
+    "sept": [7], "septet": [7],
+    "oct": [8], "octet": [8],
+    "non": [9], "nonet": [9],
+    "m": [-1], "multiplet": [-1]
   };
-  return map[m] || [1];
+
+  let nList;
+  if (Object.prototype.hasOwnProperty.call(wordToN, code)) {
+    nList = wordToN[code];
+  } else if (/^[dtq]+$/.test(code)) {
+    const letterMap = { "d": 2, "t": 3, "q": 4 };
+    nList = [...code].map(ch => letterMap[ch]);
+  } else {
+    nList = [1];
+  }
+
+  if (nList.length === 1 && nList[0] === -1) {
+    const weights = [1, 2, 3, 2, 1];
+    const tot = 9;
+    const stepPpm = rangeSpanPpm > 0.02
+      ? (rangeSpanPpm / 4.0)
+      : ((jValues.length > 0 ? jValues[0] : defaultJHz) / freqMHz);
+    return weights.map((w, i) => ({ offsetPpm: (i - 2.0) * stepPpm, weight: w / tot }));
+  }
+
+  let lines = [{ offsetPpm: 0.0, weight: 1.0 }];
+  nList.forEach((nLines, stepIdx) => {
+    if (nLines <= 1) return;
+    const jHz = stepIdx < jValues.length
+      ? jValues[stepIdx]
+      : (jValues.length > 0 ? jValues[jValues.length - 1] : defaultJHz);
+    const jPpm = jHz / freqMHz;
+    const pascal = Array.from({ length: nLines }, (_, k) => comb(nLines - 1, k));
+    const totP = pascal.reduce((a, b) => a + b, 0);
+    const nextLines = [];
+    for (const base of lines) {
+      for (let k = 0; k < nLines; k++) {
+        nextLines.push({
+          offsetPpm: base.offsetPpm + (k - (nLines - 1) / 2.0) * jPpm,
+          weight: base.weight * (pascal[k] / totP)
+        });
+      }
+    }
+    lines = nextLines;
+  });
+
+  return lines;
 }
 
 function renderSpectrum() {
@@ -893,7 +958,6 @@ function renderSpectrum() {
 
   const isH = specState.nucleus === "1H";
   const freqMHz = Number(document.getElementById("freqInput").value) || 400;
-  const jPpm = 7.0 / freqMHz;
   const fwhm = isH ? (1.4 / freqMHz) : 0.14;
   const gamma = fwhm / 2.0;
 
@@ -902,14 +966,17 @@ function renderSpectrum() {
     const b = parseShiftBounds(s.shift);
     if (!b) return;
     const center = (b[0] + b[1]) / 2;
+    const spanPpm = b[1] - b[0];
+    const multRaw = (s.multiplicity || "s").trim();
     const tol = isH ? 0.05 : 0.5;
     const isMatch = specState.targetShift !== null && Math.abs(center - specState.targetShift) <= tol;
     peaks.push({
       center,
       dispGroup: formatAtomGroupUnicode(s.atom_group),
-      mult: (s.multiplicity || "s").trim(),
+      mult: multRaw,
       integral: isH ? inferProtonCount(s.atom_group) : 1,
-      pattern: isH ? multipletPattern(s.multiplicity) : [1],
+      lines: isH ? synthesizeMultiplet(multRaw, 7.0, spanPpm, freqMHz) : [{ offsetPpm: 0, weight: 1 }],
+      isBroad: isH && /\bbr/i.test(multRaw),
       isMatch
     });
   });
@@ -937,16 +1004,14 @@ function renderSpectrum() {
   }
 
   peaks.forEach(p => {
-    const nLines = p.pattern.length;
-    const totW = p.pattern.reduce((a, b) => a + b, 0);
     const targetArr = p.isMatch ? yMatch : yOther;
-
-    p.pattern.forEach((w, idx) => {
-      const pos = p.center + (idx - (nLines - 1) / 2) * jPpm;
-      const amp = p.integral * (w / totW);
+    const peakGamma = gamma * (p.isBroad ? 2.2 : 1.0);
+    p.lines.forEach(line => {
+      const pos = p.center + line.offsetPpm;
+      const amp = p.integral * line.weight;
       for (let i = 0; i < N; i++) {
         const dx = xs[i] - pos;
-        targetArr[i] += amp * (gamma * gamma) / (dx * dx + gamma * gamma);
+        targetArr[i] += amp * (peakGamma * peakGamma) / (dx * dx + peakGamma * peakGamma);
       }
     });
   });
@@ -961,6 +1026,7 @@ function renderSpectrum() {
   const ppmToPx = ppm => pad.left + ((xMax - ppm) / (xMax - xMin)) * plotW;
   const valToPy = val => pad.top + plotH - (val / yMax) * plotH;
 
+  // Grid & X-axis ticks
   ctx.strokeStyle = "#e6ebf1";
   ctx.lineWidth = 1;
   ctx.font = isCompact ? "10px sans-serif" : "11px sans-serif";
@@ -983,25 +1049,24 @@ function renderSpectrum() {
     ctx.fillText(t.toFixed(step < 0.5 ? 2 : 1), px, pad.top + plotH + 15);
   }
 
+  // Residual solvent overlay
   if (document.getElementById("chkSolvent").checked) {
     const res = lookupResidualSolvent(specState.solvent);
     if (res) {
       const sShift = isH ? res[0] : res[1];
       const sMult = isH ? "s" : (res[2] || "s");
       if (sShift !== null) {
-        const pat = multipletPattern(sMult);
-        const totS = pat.reduce((a, b) => a + b, 0);
-        const jS = isH ? jPpm : 0.02;
+        const solvLines = synthesizeMultiplet(sMult, isH ? 7.0 : (0.02 * freqMHz), 0, freqMHz);
         ctx.save();
         ctx.strokeStyle = "#8c959f";
         ctx.setLineDash([4, 3]);
         ctx.beginPath();
         for (let i = 0; i < N; i++) {
           let yS = 0;
-          pat.forEach((w, idx) => {
-            const pos = sShift + (idx - (pat.length - 1) / 2) * jS;
+          solvLines.forEach(line => {
+            const pos = sShift + line.offsetPpm;
             const dx = xs[i] - pos;
-            yS += 0.35 * (w / totS) * (gamma * gamma) / (dx * dx + gamma * gamma);
+            yS += 0.35 * line.weight * (gamma * gamma) / (dx * dx + gamma * gamma);
           });
           const px = pad.left + (i / (N - 1)) * plotW;
           const py = valToPy(yS);
@@ -1053,6 +1118,7 @@ function renderSpectrum() {
   ctx.textAlign = "center";
   ctx.fillText(`δ (${toSup(specState.nucleus)}, ppm)`, pad.left + plotW / 2, H - 6);
 
+  // Chemical annotations with collision staggering
   specState.peakHitboxes = [];
   let lastPx = null;
   let tier = 0;
@@ -1145,6 +1211,7 @@ nmrCanvas.addEventListener("pointerdown", e => {
   const rect = nmrCanvas.getBoundingClientRect();
   const x = e.clientX - rect.left;
 
+  // Double-tap reset on touch screens
   if (e.pointerType === "touch" && activePointers.size === 1) {
     const now = Date.now();
     if (now - lastTapTime < 300) {
@@ -1156,6 +1223,7 @@ nmrCanvas.addEventListener("pointerdown", e => {
   }
 
   if (activePointers.size === 2) {
+    // Switch to 2-finger pinch zoom
     specState.dragMode = null;
     const pts = [...activePointers.values()];
     prevPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
@@ -1166,8 +1234,10 @@ nmrCanvas.addEventListener("pointerdown", e => {
   specState.dragCurX = x;
 
   if (e.pointerType === "touch") {
+    // 1-finger touch pans smoothly on mobile
     specState.dragMode = "pan";
   } else {
+    // Desktop mouse: Left-drag selects zoom region, Right-drag pans
     specState.dragMode = (e.button === 2) ? "pan" : (e.button === 0 ? "zoom" : null);
   }
 });
@@ -1184,6 +1254,7 @@ nmrCanvas.addEventListener("pointermove", e => {
   const freq = Number(document.getElementById("freqInput").value) || 400;
   const hz = ppm * (specState.nucleus === "1H" ? freq : freq * 0.25145);
 
+  // 2-finger pinch zoom centered at midpoint between fingers
   if (activePointers.size === 2) {
     const pts = [...activePointers.values()];
     const curDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
