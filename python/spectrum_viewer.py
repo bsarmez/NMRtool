@@ -1,10 +1,4 @@
 import os
-from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QPixmap
-from PyQt6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QLabel, QSpinBox,
-    QPushButton, QCheckBox, QFrame, QFileDialog
-)
 os.environ.setdefault("QT_API", "pyqt6")
 
 import math
@@ -13,6 +7,12 @@ import numpy as np
 import matplotlib
 matplotlib.use("QtAgg")
 
+from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QPixmap
+from PyQt6.QtWidgets import (
+    QDialog, QVBoxLayout, QHBoxLayout, QLabel, QSpinBox,
+    QPushButton, QCheckBox, QFrame, QFileDialog
+)
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 
@@ -213,7 +213,7 @@ class NMRSpectrumDialog(QDialog):
         self.plot_spectrum()
 
     # ------------------------------------------------------------------
-    # Chemical Formatting Helpers
+    # Chemical Formatting & Multiplet Helpers
     # ------------------------------------------------------------------
     @staticmethod
     def _to_subscript(text: str) -> str:
@@ -255,9 +255,13 @@ class NMRSpectrumDialog(QDialog):
             return 1
         return 1
 
-   @classmethod
+    @classmethod
     def _synthesize_multiplet(
-        cls, mult: str, default_j_hz: float = 7.0, range_span_ppm: float = 0.0, freq_mhz: float = 400.0
+        cls,
+        mult: str,
+        default_j_hz: float = 7.0,
+        range_span_ppm: float = 0.0,
+        freq_mhz: float = 400.0,
     ) -> list[tuple[float, float]]:
         """Parse 'd, 7.0', 'dd, 7.6, 1.8', 'br s', 'app t', etc. into (offset_ppm, weight) pairs."""
         raw = (mult or "s").strip().lower()
@@ -345,7 +349,6 @@ class NMRSpectrumDialog(QDialog):
         x_min, x_max = (-0.5, 11.5) if is_proton else (-5.0, 215.0)
 
         freq_mhz = self.freq_spin.value()
-        j_ppm = 7.0 / freq_mhz
         fwhm = (1.4 / freq_mhz) if is_proton else 0.14
         gamma = fwhm / 2.0
 
@@ -398,21 +401,22 @@ class NMRSpectrumDialog(QDialog):
                 pos = center + offset_ppm
                 amp = integral * weight
                 target_array += amp * (peak_gamma ** 2) / ((x - pos) ** 2 + peak_gamma ** 2)
-                
+
         if self.chk_solvent.isChecked():
             res_info = self._lookup_residual_solvent()
             if res_info:
                 solv_shift = res_info[0] if is_proton else res_info[1]
                 solv_mult = "s" if is_proton else (res_info[2] or "s")
                 if solv_shift is not None:
-                    solv_pat = self._multiplet_pattern(solv_mult)
+                    solv_lines = self._synthesize_multiplet(
+                        solv_mult,
+                        default_j_hz=7.0 if is_proton else (0.02 * freq_mhz),
+                        freq_mhz=freq_mhz,
+                    )
                     y_solv = np.zeros_like(x)
-                    n_s = len(solv_pat)
-                    tot_s = sum(solv_pat)
-                    j_s = j_ppm if is_proton else (2.0 / 100.0)
-                    for i, w in enumerate(solv_pat):
-                        pos = solv_shift + (i - (n_s - 1) / 2.0) * j_s
-                        y_solv += 0.35 * (w / tot_s) * (gamma ** 2) / ((x - pos) ** 2 + gamma ** 2)
+                    for offset_ppm, weight in solv_lines:
+                        pos = solv_shift + offset_ppm
+                        y_solv += 0.35 * weight * (gamma ** 2) / ((x - pos) ** 2 + gamma ** 2)
                     ax.plot(
                         x, y_solv,
                         color="#8c959f", linestyle=":", linewidth=1.1,
@@ -437,23 +441,29 @@ class NMRSpectrumDialog(QDialog):
 
         y_total = y_other + y_match
         y_top = float(np.max(y_total)) if np.max(y_total) > 0 else 1.0
+        y_lim_top = y_top * 1.42
 
-        min_ppm_gap = (x_max - x_min) * 0.068
-        last_label_ppm = None
-        tier = 0
-
-        for center, disp_group, mult, integral, _, is_match in valid_peaks:
-            idx = int(np.argmin(np.abs(x - center)))
-            peak_h = float(y_total[idx])
-
-            if last_label_ppm is not None and abs(last_label_ppm - center) < min_ppm_gap:
-                tier = (tier + 1) % 3
+        # Compute true local peak height across each multiplet's full line span
+        enriched_peaks = []
+        for center, disp_group, mult, integral, lines, is_broad, is_match in valid_peaks:
+            half_span = max((abs(off) for off, _ in lines), default=0.0) + 3.0 * gamma
+            span_mask = (x >= center - half_span) & (x <= center + half_span)
+            if np.any(span_mask):
+                peak_h = float(np.max(y_total[span_mask]))
             else:
-                tier = 0
-            last_label_ppm = center
+                peak_h = float(y_total[int(np.argmin(np.abs(x - center)))])
+            enriched_peaks.append((center, disp_group, mult, integral, peak_h, is_match))
 
-            y_offset = peak_h + (0.07 + tier * 0.12) * y_top
+        # Place tallest peaks first so dominant singlets claim prime positions
+        enriched_peaks.sort(key=lambda p: p[4], reverse=True)
 
+        placed_boxes: list[tuple[float, float, float, float]] = []
+        ppm_span = max(abs(x_max - x_min), 1e-6)
+        box_h = 0.085 * y_lim_top
+        gap_y = 0.018 * y_lim_top
+        max_box_top = y_lim_top
+
+        for center, disp_group, mult, integral, peak_h, is_match in enriched_peaks:
             if is_proton:
                 mult_str = f"{mult}, {integral}H" if mult and mult != "-" else f"{integral}H"
                 header = f"{disp_group} ({mult_str})" if disp_group else f"({mult_str})"
@@ -462,6 +472,33 @@ class NMRSpectrumDialog(QDialog):
 
             label_text = f"{header}\n{center:.2f} ppm"
 
+            max_chars = max(len(header), len(f"{center:.2f} ppm"))
+            box_w = (max_chars * 0.0095 + 0.028) * ppm_span
+            half_w = box_w * 0.52
+
+            # Ensure box clears the entire spectrum trace underneath its horizontal footprint
+            under_mask = (x >= center - half_w) & (x <= center + half_w)
+            under_peak_h = float(np.max(y_total[under_mask])) if np.any(under_mask) else peak_h
+
+            box_y0 = max(peak_h, under_peak_h) + 0.045 * y_lim_top
+            box_y1 = box_y0 + box_h
+            box_x0 = center - half_w
+            box_x1 = center + half_w
+
+            # Bump upward until clear of all previously placed label boxes
+            moved = True
+            while moved:
+                moved = False
+                for px0, py0, px1, py1 in placed_boxes:
+                    if box_x0 < px1 and box_x1 > px0 and box_y0 < py1 and box_y1 > py0:
+                        box_y0 = py1 + gap_y
+                        box_y1 = box_y0 + box_h
+                        moved = True
+
+            placed_boxes.append((box_x0, box_y0, box_x1, box_y1))
+            if box_y1 > max_box_top:
+                max_box_top = box_y1
+
             box_edge = "#cf222e" if is_match else "#1f4e78"
             box_face = "#ffebe9" if is_match else "#eef6fc"
             txt_color = "#a40e26" if is_match else "#0a3069"
@@ -469,7 +506,7 @@ class NMRSpectrumDialog(QDialog):
             ann = ax.annotate(
                 label_text,
                 xy=(center, peak_h),
-                xytext=(center, y_offset),
+                xytext=(center, box_y0),
                 ha="center",
                 va="bottom",
                 fontsize=8.5,
@@ -480,7 +517,7 @@ class NMRSpectrumDialog(QDialog):
                     fc=box_face,
                     ec=box_edge,
                     lw=1.1 if is_match else 0.7,
-                    alpha=0.92,
+                    alpha=0.94,
                 ),
                 arrowprops=dict(
                     arrowstyle="-",
@@ -492,7 +529,7 @@ class NMRSpectrumDialog(QDialog):
             )
             self._peak_artists.append((center, disp_group, mult, integral, ann, is_match))
 
-        for center, _, _, _, _, is_match in valid_peaks:
+        for center, _, _, _, _, is_match in enriched_peaks:
             ax.plot(
                 [center, center],
                 [-0.025 * y_top, 0.0],
@@ -501,7 +538,7 @@ class NMRSpectrumDialog(QDialog):
             )
 
         ax.set_xlim(x_max, x_min)
-        ax.set_ylim(-0.04 * y_top, y_top * 1.42)
+        ax.set_ylim(-0.04 * y_top, max(y_lim_top, max_box_top + 0.06 * y_top))
 
         disp_nuc = self._to_superscript(self.nucleus)
         disp_solv = self._to_subscript(self.solvent)

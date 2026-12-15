@@ -1016,14 +1016,96 @@ function renderSpectrum() {
     });
   });
 
-  let yMax = 0.1;
+  // Compute true local maximum across each multiplet's line span
+  peaks.forEach(p => {
+    const halfSpan = p.lines.reduce((m, l) => Math.max(m, Math.abs(l.offsetPpm)), 0) + 3.0 * gamma;
+    let maxVal = 0;
+    for (let i = 0; i < N; i++) {
+      if (xs[i] >= p.center - halfSpan && xs[i] <= p.center + halfSpan) {
+        const v = yOther[i] + yMatch[i];
+        if (v > maxVal) maxVal = v;
+      }
+    }
+    if (maxVal === 0) {
+      const idx = Math.min(N - 1, Math.max(0, Math.round(((xMax - p.center) / (xMax - xMin)) * (N - 1))));
+      maxVal = yOther[idx] + yMatch[idx];
+    }
+    p.peakMaxVal = maxVal;
+  });
+
+  let rawYMax = 0.1;
   for (let i = 0; i < N; i++) {
     const tot = yOther[i] + yMatch[i];
-    if (tot > yMax) yMax = tot;
+    if (tot > rawYMax) rawYMax = tot;
   }
-  yMax *= 1.42;
 
   const ppmToPx = ppm => pad.left + ((xMax - ppm) / (xMax - xMin)) * plotW;
+
+  // Compute 2D collision-free label positions (tallest peaks placed first)
+  const visiblePeaks = peaks
+    .filter(p => p.center >= xMin && p.center <= xMax)
+    .sort((a, b) => b.peakMaxVal - a.peakMaxVal);
+
+  let yMax = rawYMax * 1.42;
+  let labelLayouts = [];
+
+  for (let pass = 0; pass < 2; pass++) {
+    const valToPy = val => pad.top + plotH - (val / yMax) * plotH;
+    const placedBoxes = [];
+    labelLayouts = [];
+    let minTopY = pad.top + 8;
+
+    for (const p of visiblePeaks) {
+      const px = ppmToPx(p.center);
+      const peakPy = valToPy(p.peakMaxVal);
+
+      const multStr = isH ? (p.mult && p.mult !== "-" ? `${p.mult}, ${p.integral}H` : `${p.integral}H`) : "";
+      const line1 = isH
+        ? (p.dispGroup ? `${p.dispGroup} (${multStr})` : `(${multStr})`)
+        : (p.dispGroup || "C");
+      const line2 = `${p.center.toFixed(2)} ppm`;
+
+      ctx.font = p.isMatch ? "bold 10.5px sans-serif" : "10.5px sans-serif";
+      const boxW = Math.max(ctx.measureText(line1).width, ctx.measureText(line2).width) + 10;
+      const boxH = 28;
+      const boxX = Math.min(pad.left + plotW - boxW, Math.max(pad.left, px - boxW / 2));
+
+      // Find highest spectrum point anywhere beneath [boxX - 4, boxX + boxW + 4]
+      let minTracePy = peakPy;
+      for (let i = 0; i < N; i++) {
+        const tPx = pad.left + (i / (N - 1)) * plotW;
+        if (tPx >= boxX - 4 && tPx <= boxX + boxW + 4) {
+          const tPy = valToPy(yOther[i] + yMatch[i]);
+          if (tPy < minTracePy) minTracePy = tPy;
+        }
+      }
+
+      let boxY = minTracePy - 8 - boxH;
+      let moved = true;
+      while (moved) {
+        moved = false;
+        for (const b of placedBoxes) {
+          if (boxX < b.x + b.w + 4 && boxX + boxW + 4 > b.x && boxY < b.y + b.h + 5 && boxY + boxH + 5 > b.y) {
+            boxY = b.y - 5 - boxH;
+            moved = true;
+          }
+        }
+      }
+
+      placedBoxes.push({ x: boxX, y: boxY, w: boxW, h: boxH });
+      if (boxY < minTopY) minTopY = boxY;
+      labelLayouts.push({ p, px, peakPy, boxX, boxY, boxW, boxH, line1, line2 });
+    }
+
+    // If stacked labels rise above the top of the plot, expand yMax and re-run once
+    if (minTopY < pad.top + 4 && pass === 0) {
+      const overflowPx = (pad.top + 8) - minTopY;
+      yMax *= 1 + (overflowPx / Math.max(plotH * 0.65, 80));
+    } else {
+      break;
+    }
+  }
+
   const valToPy = val => pad.top + plotH - (val / yMax) * plotH;
 
   // Grid & X-axis ticks
@@ -1118,37 +1200,9 @@ function renderSpectrum() {
   ctx.textAlign = "center";
   ctx.fillText(`δ (${toSup(specState.nucleus)}, ppm)`, pad.left + plotW / 2, H - 6);
 
-  // Chemical annotations with collision staggering
+  // Draw collision-free chemical annotations
   specState.peakHitboxes = [];
-  let lastPx = null;
-  let tier = 0;
-  const staggerGap = isCompact ? 78 : 95;
-
-  peaks.forEach(p => {
-    if (p.center < xMin || p.center > xMax) return;
-    const px = ppmToPx(p.center);
-    const idx = Math.min(N - 1, Math.max(0, Math.round(((xMax - p.center) / (xMax - xMin)) * (N - 1))));
-    const peakPy = valToPy(yOther[idx] + yMatch[idx]);
-
-    if (lastPx !== null && Math.abs(px - lastPx) < staggerGap) {
-      tier = (tier + 1) % 3;
-    } else {
-      tier = 0;
-    }
-    lastPx = px;
-
-    const multStr = isH ? (p.mult && p.mult !== "-" ? `${p.mult}, ${p.integral}H` : `${p.integral}H`) : "";
-    const line1 = isH
-      ? (p.dispGroup ? `${p.dispGroup} (${multStr})` : `(${multStr})`)
-      : (p.dispGroup || "C");
-    const line2 = `${p.center.toFixed(2)} ppm`;
-
-    ctx.font = p.isMatch ? "bold 10.5px sans-serif" : "10.5px sans-serif";
-    const boxW = Math.max(ctx.measureText(line1).width, ctx.measureText(line2).width) + 10;
-    const boxH = 28;
-    const boxY = Math.max(pad.top + 4, peakPy - 36 - tier * 32);
-    const boxX = Math.min(pad.left + plotW - boxW, Math.max(pad.left, px - boxW / 2));
-
+  labelLayouts.forEach(({ p, px, peakPy, boxX, boxY, boxW, boxH, line1, line2 }) => {
     ctx.strokeStyle = p.isMatch ? "#cf222e" : "#1f4e78";
     ctx.lineWidth = 0.9;
     ctx.beginPath();
@@ -1169,6 +1223,7 @@ function renderSpectrum() {
     ctx.stroke();
 
     ctx.fillStyle = p.isMatch ? "#a40e26" : "#0a3069";
+    ctx.font = p.isMatch ? "bold 10.5px sans-serif" : "10.5px sans-serif";
     ctx.textAlign = "center";
     ctx.fillText(line1, boxX + boxW / 2, boxY + 11);
     ctx.fillText(line2, boxX + boxW / 2, boxY + 23);
