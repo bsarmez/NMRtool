@@ -1,27 +1,57 @@
 from PyQt6.QtCore import Qt, QModelIndex
 from PyQt6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
-    QLineEdit, QComboBox, QPushButton, QTableWidget, QTableWidgetItem, QMessageBox
+    QLineEdit, QComboBox, QPushButton, QTableWidget, QTableWidgetItem,
+    QMessageBox, QTabWidget
 )
-from chem_utils import format_atom_group, parse_shift_bounds, to_subscript, to_superscript
+from chem_utils import (
+    format_atom_group, parse_shift_bounds, to_subscript, to_superscript,
+    CITATIONS, resolve_citation
+)
 from database import NMRDatabase
 from property_dialog import PropertyDialog
-from chem_utils import CITATIONS, resolve_citation
+from features import register_all_features
+
 
 class NMRApp(QMainWindow):
     def __init__(self, db: NMRDatabase):
         super().__init__()
         self.db = db
         self.setWindowTitle("NMR Chemical Shift Impurity Finder")
-        self.resize(850, 520)
+        self.resize(920, 550)
 
         self.init_ui()
         self.load_solvents()
+        register_all_features(self)
 
     def init_ui(self):
         main_widget = QWidget()
         self.setCentralWidget(main_widget)
-        layout = QVBoxLayout(main_widget)
+        root_layout = QVBoxLayout(main_widget)
+        root_layout.setContentsMargins(8, 8, 8, 8)
+        root_layout.setSpacing(6)
+
+        # Top utility bar (Help / About remain accessible across all feature tabs)
+        top_bar = QHBoxLayout()
+        top_bar.addStretch()
+
+        self.help_btn = QPushButton("Help")
+        self.help_btn.clicked.connect(self.help)
+
+        self.about_btn = QPushButton("About")
+        self.about_btn.clicked.connect(self.about)
+
+        top_bar.addWidget(self.help_btn)
+        top_bar.addWidget(self.about_btn)
+        root_layout.addLayout(top_bar)
+
+        # Feature tabs container
+        self.tabs = QTabWidget()
+        root_layout.addWidget(self.tabs, stretch=1)
+
+        # Primary tab: Single Shift Search
+        single_tab = QWidget()
+        layout = QVBoxLayout(single_tab)
 
         control_layout = QHBoxLayout()
 
@@ -44,12 +74,6 @@ class NMRApp(QMainWindow):
         self.search_btn = QPushButton("Search")
         self.search_btn.clicked.connect(self.search_db)
 
-        self.help_btn = QPushButton("Help")
-        self.help_btn.clicked.connect(self.help)
-
-        self.about_btn = QPushButton("About")
-        self.about_btn.clicked.connect(self.about)
-
         control_layout.addWidget(QLabel("Nucleus:"))
         control_layout.addWidget(self.nucleus_combo)
         control_layout.addWidget(QLabel("Solvent:"))
@@ -59,8 +83,7 @@ class NMRApp(QMainWindow):
         control_layout.addWidget(QLabel("±"))
         control_layout.addWidget(self.tolerance_input)
         control_layout.addWidget(self.search_btn)
-        control_layout.addWidget(self.help_btn)
-        control_layout.addWidget(self.about_btn)
+        control_layout.addStretch()
 
         self.table = QTableWidget()
         self.table.setColumnCount(5)
@@ -77,6 +100,12 @@ class NMRApp(QMainWindow):
             "<i>Tip: Press Enter to search, or double-click any row to view its 2D structure, properties, and simulated NMR spectrum.</i>"
         )
         layout.addWidget(hint_label)
+
+        self.tabs.addTab(single_tab, "Single Shift Search")
+
+    def add_feature_tab(self, widget: QWidget, title: str) -> int:
+        """Public hook used by python/features/*.py plugins to register UI tabs."""
+        return self.tabs.addTab(widget, title)
 
     def _on_nucleus_changed(self):
         nucleus = self.nucleus_combo.currentData()
@@ -114,13 +143,16 @@ class NMRApp(QMainWindow):
 
         for row_idx, row_data in enumerate(results):
             item_imp = QTableWidgetItem(str(row_data[0]))
-            item_imp.setData(Qt.ItemDataRole.UserRole, row_data[4])
+            item_imp.setData(Qt.ItemDataRole.UserRole, row_data[4] if len(row_data) > 4 else "")
             self.table.setItem(row_idx, 0, item_imp)
 
             raw_group = str(row_data[1]) if row_data[1] else ""
             self.table.setItem(row_idx, 1, QTableWidgetItem(format_atom_group(raw_group)))
             self.table.setItem(row_idx, 2, QTableWidgetItem(str(row_data[2]) if row_data[2] else "-"))
             self.table.setItem(row_idx, 3, QTableWidgetItem(str(row_data[3])))
+
+            raw_source = row_data[5] if len(row_data) > 5 else None
+            self.table.setItem(row_idx, 4, QTableWidgetItem(resolve_citation(raw_source)["short"]))
 
     def open_properties(self, row=None, column=None):
         if isinstance(row, QModelIndex):
@@ -157,10 +189,15 @@ class NMRApp(QMainWindow):
     def help(self):
         help_text = (
             "NMR Chemical Shift Impurity Finder Help:\n\n"
+            "Single Shift Search:\n"
             "1. Select the nucleus (¹H or ¹³C) from the dropdown.\n"
             "2. Choose the solvent from the list.\n"
             "3. Enter the target chemical shift in ppm (e.g., 1.55) and press Enter or click Search.\n"
             "4. Specify the tolerance (default is ±0.05 ppm for ¹H, ±0.50 ppm for ¹³C).\n\n"
+            "Multi-Peak Deconvolution:\n"
+            "1. Switch to the 'Multi-Peak Deconvolution' tab.\n"
+            "2. Paste comma-, space-, or newline-separated unassigned peaks (e.g., 7.26, 3.72, 1.85, 1.26, 0.88).\n"
+            "3. Click 'Deconvolve Spectrum' to rank candidate impurities by signal completeness (m/M signals matched).\n\n"
             "Double-click any row to view its 2D structure, physical properties, and simulated NMR spectrum."
         )
         QMessageBox.information(self, "Help", help_text)
@@ -168,14 +205,10 @@ class NMRApp(QMainWindow):
     def about(self):
         about_text = (
             "NMR Chemical Shift Impurity Finder\n"
-            "Version 1.3\n"
+            "Version 1.4\n"
             "Developed by bsarmez@ttk\n\n"
             "Based on:\n"
-            "Fulmer, G. R.; Miller, A. J. M.; Sherden, N. H.; Gottlieb, H. E.; "
-            "Nudelman, A.; Stoltz, B. M.; Bercaw, J. E.; Goldberg, K. I. "
-            "NMR Chemical Shifts of Trace Impurities: Common Laboratory Solvents, "
-            "Organics, and Gases in Deuterated Solvents Relevant to the Organometallic "
-            "Chemist. Organometallics 2010, 29 (9), 2176–2179.\n"
-            "https://doi.org/10.1021/om100106e"
+            f"{CITATIONS['fulmer2010']['acs_plain']}\n\n"
+            f"{CITATIONS['babij2016']['acs_plain']}"
         )
         QMessageBox.information(self, "About", about_text)
