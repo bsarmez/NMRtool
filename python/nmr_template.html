@@ -2,7 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1f4e78" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <title>NMR Chemical Shift Impurity Finder</title>
   <style>
     :root {
@@ -18,98 +21,273 @@
       --callout-bg: #eef6fc;
     }
 
-    * { box-sizing: border-box; }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     body {
       margin: 0;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       background: var(--bg);
       color: var(--text);
       line-height: 1.45;
+      padding-bottom: env(safe-area-inset-bottom);
     }
 
     header {
       background: var(--primary);
       color: #fff;
-      padding: 14px 24px;
+      padding: calc(12px + env(safe-area-inset-top)) 16px 12px 16px;
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 10px;
       box-shadow: 0 1px 3px rgba(0,0,0,0.12);
+      position: sticky;
+      top: 0;
+      z-index: 50;
     }
-    header h1 { margin: 0; font-size: 1.2rem; font-weight: 600; }
+    header h1 {
+      margin: 0;
+      font-size: 1.1rem;
+      font-weight: 600;
+      line-height: 1.25;
+    }
+    header .header-actions {
+      display: flex;
+      flex-shrink: 0;
+      gap: 6px;
+    }
     header .header-actions button {
-      background: rgba(255,255,255,0.15);
+      background: rgba(255,255,255,0.16);
       color: #fff;
       border: 1px solid rgba(255,255,255,0.3);
-      padding: 5px 12px;
-      border-radius: 5px;
+      padding: 7px 12px;
+      min-height: 36px;
+      border-radius: 6px;
       cursor: pointer;
-      margin-left: 6px;
       font-size: 0.85rem;
+      font-weight: 500;
     }
     header .header-actions button:hover { background: rgba(255,255,255,0.25); }
 
     .container {
       max-width: 1120px;
-      margin: 20px auto;
-      padding: 0 16px;
+      margin: 14px auto;
+      padding: 0 12px;
     }
 
+
+    /* Mode Tabs (Single Shift Search vs Multi-Peak Deconvolution) */
+    .mode-tabs {
+      display: flex;
+      gap: 4px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 14px;
+    }
+    .mode-tab {
+      background: transparent;
+      border: 1px solid transparent;
+      border-bottom: none;
+      padding: 9px 16px;
+      font-size: 0.92rem;
+      font-weight: 600;
+      color: var(--muted);
+      border-radius: 8px 8px 0 0;
+      cursor: pointer;
+      margin-bottom: -1px;
+      transition: color 0.12s, background 0.12s;
+    }
+    .mode-tab:hover {
+      color: var(--text);
+      background: rgba(255,255,255,0.6);
+    }
+    .mode-tab.active {
+      background: var(--surface);
+      color: var(--primary);
+      border-color: var(--border);
+      border-bottom-color: var(--surface);
+    }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    /* Multi-Peak Deconvolution Controls & Badges */
+    .deconv-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+    }
+    .deconv-filters {
+      display: grid;
+      grid-template-columns: 110px minmax(160px, 1fr) 120px 110px;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    @media (max-width: 720px) {
+      .deconv-filters {
+        grid-template-columns: 1fr 1fr;
+      }
+    }
+    .deconv-textarea {
+      width: 100%;
+      min-height: 76px;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-family: Consolas, "SFMono-Regular", Menlo, monospace;
+      font-size: 15px;
+      resize: vertical;
+      color: var(--text);
+      background: #fff;
+    }
+    .deconv-actions {
+      margin-top: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .deconv-parsed {
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    .deconv-btn-row {
+      display: flex;
+      gap: 8px;
+      margin-left: auto;
+    }
+    .btn-secondary {
+      background: #fff;
+      color: var(--text);
+      border: 1px solid var(--border);
+      min-height: 40px;
+      padding: 8px 14px;
+      border-radius: 6px;
+      font-size: 0.9rem;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .btn-secondary:hover { background: #f3f4f6; }
+    .deconv-summary {
+      margin-top: 12px;
+      padding: 9px 12px;
+      background: #f4f6f9;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.84rem;
+      color: var(--text);
+      line-height: 1.45;
+    }
+    .comp-badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 5px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      white-space: nowrap;
+      background: #f0f4f8;
+      color: var(--text);
+    }
+    .comp-badge.comp-100 {
+      background: #dafbe1;
+      color: #116329;
+    }
+    .comp-badge.comp-50 {
+      background: #ddf4ff;
+      color: #0969da;
+    }
+    .sig-chip {
+      display: inline-block;
+      margin: 2px 4px 2px 0;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 0.81rem;
+      border: 1px solid var(--border);
+      background: #f8fafc;
+      color: var(--muted);
+    }
+    .sig-chip.matched {
+      background: #dafbe1;
+      border-color: #aceebb;
+      color: #116329;
+      font-weight: 500;
+    }
+
+    /* Responsive Search Grid */
     .search-bar {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 14px 16px;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
-      align-items: flex-end;
+      border-radius: 10px;
+      padding: 14px;
+      display: grid;
+      grid-template-columns: 110px minmax(160px, 1fr) minmax(130px, 1fr) 95px auto;
+      gap: 10px;
+      align-items: end;
       box-shadow: 0 1px 2px rgba(0,0,0,0.04);
     }
-    .field { display: flex; flex-direction: column; gap: 4px; }
-    .field label { font-size: 0.8rem; font-weight: 600; color: var(--muted); }
+    .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+    .field label { font-size: 0.78rem; font-weight: 600; color: var(--muted); }
     .field select, .field input {
-      padding: 7px 10px;
+      width: 100%;
+      min-height: 42px;
+      padding: 8px 10px;
       border: 1px solid var(--border);
-      border-radius: 5px;
-      font-size: 0.92rem;
+      border-radius: 6px;
+      font-size: 16px; /* Prevents iOS Safari auto-zoom on focus */
       background: #fff;
+      color: var(--text);
     }
-    .field input[type="number"], .field input[type="text"] { width: 130px; }
-    .field.tol input { width: 85px; }
 
     .btn-primary {
       background: var(--primary);
       color: #fff;
       border: none;
-      padding: 8px 18px;
-      border-radius: 5px;
-      font-size: 0.92rem;
+      min-height: 42px;
+      padding: 8px 20px;
+      border-radius: 6px;
+      font-size: 0.95rem;
       font-weight: 600;
       cursor: pointer;
     }
     .btn-primary:hover { background: var(--primary-hover); }
 
+    @media (max-width: 720px) {
+      .search-bar {
+        grid-template-columns: 1fr 1fr;
+      }
+      .search-bar .btn-primary {
+        grid-column: 1 / -1;
+        width: 100%;
+      }
+    }
+
     .results-card {
-      margin-top: 16px;
+      margin-top: 14px;
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 8px;
+      border-radius: 10px;
       overflow: hidden;
       box-shadow: 0 1px 2px rgba(0,0,0,0.04);
     }
     .results-meta {
-      padding: 10px 16px;
+      padding: 10px 14px;
       background: #f9fbfd;
       border-bottom: 1px solid var(--border);
-      font-size: 0.85rem;
+      font-size: 0.83rem;
       color: var(--muted);
       display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
       justify-content: space-between;
+    }
+    .table-scroll {
+      width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
     }
     table { width: 100%; border-collapse: collapse; }
     th, td {
-      padding: 10px 16px;
+      padding: 11px 14px;
       text-align: left;
       border-bottom: 1px solid #eaeef2;
       font-size: 0.92rem;
@@ -118,17 +296,69 @@
       background: #f6f8fa;
       font-weight: 600;
       color: var(--muted);
-      font-size: 0.82rem;
+      font-size: 0.78rem;
       text-transform: uppercase;
       letter-spacing: 0.03em;
+      white-space: nowrap;
     }
     tbody tr { cursor: pointer; transition: background 0.12s; }
-    tbody tr:hover { background: #eef6fc; }
+    tbody tr:hover, tbody tr:active { background: #eef6fc; }
     .empty-state {
-      padding: 36px;
+      padding: 32px 16px;
       text-align: center;
       color: var(--muted);
-      font-size: 0.95rem;
+      font-size: 0.93rem;
+    }
+    .source-badge {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 4px;
+      font-size: 0.78rem;
+      font-weight: 500;
+      background: #f0f4f8;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    /* Mobile Card View for Search Results (< 600px) */
+    @media (max-width: 600px) {
+      .results-card thead { display: none; }
+      .results-card tbody tr {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 4px 10px;
+        padding: 12px 14px;
+        border-bottom: 1px solid var(--border);
+      }
+      .results-card tbody td {
+        padding: 0;
+        border: none;
+      }
+      .results-card tbody td.col-imp {
+        grid-column: 1 / 2;
+        font-size: 1rem;
+      }
+      .results-card tbody td.col-shift {
+        grid-column: 2 / 3;
+        grid-row: 1 / 3;
+        align-self: center;
+        font-weight: 700;
+        color: var(--primary);
+        background: var(--callout-bg);
+        padding: 5px 10px;
+        border-radius: 6px;
+        font-size: 0.9rem;
+        white-space: nowrap;
+      }
+      .results-card tbody td.col-meta {
+        grid-column: 1 / 2;
+        font-size: 0.85rem;
+        color: var(--muted);
+      }
+      .results-card tbody td.empty-state {
+        grid-column: 1 / -1;
+        padding: 24px 8px;
+      }
     }
 
     /* Modal Backdrop & Dialogs */
@@ -136,81 +366,115 @@
       display: none;
       position: fixed;
       inset: 0;
-      background: rgba(27, 31, 36, 0.55);
+      background: rgba(27, 31, 36, 0.58);
       z-index: 100;
       align-items: center;
       justify-content: center;
-      padding: 16px;
+      padding: 12px;
     }
     .modal-backdrop.open { display: flex; }
 
     .modal {
       background: var(--surface);
-      border-radius: 10px;
+      border-radius: 12px;
       max-width: 1060px;
       width: 100%;
-      max-height: 92vh;
+      max-height: 92dvh;
       display: flex;
       flex-direction: column;
-      box-shadow: 0 12px 32px rgba(0,0,0,0.22);
+      box-shadow: 0 12px 32px rgba(0,0,0,0.24);
       overflow: hidden;
     }
     .modal-header {
-      padding: 14px 20px;
+      padding: 12px 16px;
       border-bottom: 1px solid var(--border);
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 10px;
       background: #f9fbfd;
     }
-    .modal-header h2 { margin: 0; font-size: 1.15rem; }
+    .modal-header h2 { margin: 0; font-size: 1.05rem; line-height: 1.3; }
     .modal-close {
-      background: none;
+      background: #eaeef2;
       border: none;
-      font-size: 1.4rem;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      font-size: 1.35rem;
       cursor: pointer;
-      color: var(--muted);
-      line-height: 1;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
     }
     .modal-body {
-      padding: 18px 20px;
+      padding: 14px 16px;
       overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      gap: 14px;
+    }
+
+    @media (max-width: 600px) {
+      .modal-backdrop {
+        padding: 0;
+        align-items: flex-end;
+      }
+      .modal {
+        max-height: 94dvh;
+        border-radius: 14px 14px 0 0;
+        padding-bottom: env(safe-area-inset-bottom);
+      }
     }
 
     /* Top details grid inside modal */
     .details-grid {
       display: grid;
-      grid-template-columns: 210px 1fr 1.2fr;
-      gap: 16px;
+      grid-template-columns: 200px 1fr 1.2fr;
+      gap: 14px;
       align-items: start;
     }
     @media (max-width: 840px) {
-      .details-grid { grid-template-columns: 1fr; }
+      .details-grid {
+        grid-template-columns: 140px 1fr;
+      }
+      .mini-shifts {
+        grid-column: 1 / -1;
+      }
+    }
+    @media (max-width: 480px) {
+      .details-grid {
+        grid-template-columns: 1fr;
+      }
+      .struct-box img {
+        max-width: 160px;
+        max-height: 160px;
+      }
     }
     .struct-box {
       border: 1px solid var(--border);
-      border-radius: 6px;
+      border-radius: 8px;
       background: #fafafa;
-      padding: 10px;
+      padding: 8px;
       text-align: center;
     }
     .struct-box img {
-      max-width: 185px;
-      max-height: 185px;
+      max-width: 180px;
+      max-height: 180px;
       object-fit: contain;
       background: #fff;
       border-radius: 4px;
     }
-    .props-list { font-size: 0.88rem; }
-    .props-list div { margin-bottom: 5px; }
+    .props-list { font-size: 0.87rem; }
+    .props-list div { margin-bottom: 4px; }
     .mini-shifts {
       border: 1px solid var(--border);
-      border-radius: 6px;
+      border-radius: 8px;
       overflow: hidden;
-      max-height: 205px;
+      max-height: 195px;
       overflow-y: auto;
     }
     .mini-shifts th, .mini-shifts td { padding: 6px 10px; font-size: 0.84rem; }
@@ -220,55 +484,93 @@
       border: 1px solid var(--border);
       border-radius: 8px;
       background: #fcfdff;
-      padding: 12px;
+      padding: 10px;
     }
     .spectrum-controls {
       display: flex;
       flex-wrap: wrap;
-      gap: 14px;
+      gap: 10px;
       align-items: center;
       margin-bottom: 8px;
-      font-size: 0.86rem;
+      font-size: 0.85rem;
     }
     .spectrum-controls input[type="number"] {
-      width: 75px;
-      padding: 4px 6px;
+      width: 78px;
+      min-height: 36px;
+      padding: 4px 8px;
       border: 1px solid var(--border);
-      border-radius: 4px;
+      border-radius: 6px;
+      font-size: 16px;
+    }
+    .spectrum-controls label.chk-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 36px;
+      cursor: pointer;
+    }
+    .spectrum-controls input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+    }
+    .spectrum-btn-group {
+      margin-left: auto;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
     }
     .spectrum-controls button {
-      padding: 4px 10px;
+      min-height: 36px;
+      padding: 6px 11px;
       border: 1px solid var(--border);
       background: #fff;
-      border-radius: 4px;
+      border-radius: 6px;
       cursor: pointer;
       font-size: 0.84rem;
+      font-weight: 500;
     }
-    .spectrum-controls button:hover { background: #f3f4f6; }
+    .spectrum-controls button:hover, .spectrum-controls button:active { background: #eef6fc; }
+
+    @media (max-width: 600px) {
+      .spectrum-btn-group {
+        margin-left: 0;
+        width: 100%;
+      }
+      .spectrum-btn-group button {
+        flex: 1;
+      }
+    }
 
     .canvas-wrap {
       position: relative;
       width: 100%;
-      height: 330px;
+      height: 310px;
       border: 1px solid #e1e4e8;
       border-radius: 6px;
       background: #fff;
       user-select: none;
+      touch-action: none; /* Enables custom 1-finger pan & 2-finger pinch zoom */
+    }
+    @media (max-width: 600px) {
+      .canvas-wrap { height: 260px; }
     }
     canvas#nmrCanvas {
       width: 100%;
       height: 100%;
       display: block;
       cursor: crosshair;
+      touch-action: none;
     }
     .status-strip {
       margin-top: 6px;
-      padding: 5px 10px;
+      padding: 6px 10px;
       background: #f4f6f9;
       border: 1px solid var(--border);
       border-radius: 4px;
-      font-size: 0.8rem;
+      font-size: 0.78rem;
       display: flex;
+      flex-wrap: wrap;
+      gap: 4px 12px;
       justify-content: space-between;
       color: var(--muted);
     }
@@ -277,11 +579,11 @@
       margin-top: 8px;
       padding-top: 6px;
       border-top: 1px dashed var(--border);
-      font-size: 0.78rem;
+      font-size: 0.76rem;
       color: var(--muted);
-      line-height: 1.4;
+      line-height: 1.45;
     }
-    .citation-strip a { color: var(--primary); text-decoration: none; }
+    .citation-strip a { color: var(--primary); text-decoration: none; word-break: break-all; }
     .citation-strip a:hover { text-decoration: underline; }
   </style>
 </head>
@@ -296,51 +598,132 @@
 </header>
 
 <div class="container">
-  <div class="search-bar">
-    <div class="field">
-      <label for="nucleusSelect">Nucleus</label>
-      <select id="nucleusSelect" onchange="onNucleusChange()">
-        <option value="1H">¹H</option>
-        <option value="13C">¹³C</option>
-      </select>
-    </div>
-
-    <div class="field">
-      <label for="solventSelect">Deuterated Solvent</label>
-      <select id="solventSelect"></select>
-    </div>
-
-    <div class="field">
-      <label for="shiftInput">Target Shift (ppm)</label>
-      <input type="text" id="shiftInput" placeholder="e.g. 1.55" onkeydown="if(event.key==='Enter') runSearch()" />
-    </div>
-
-    <div class="field tol">
-      <label for="tolInput">Tolerance (±)</label>
-      <input type="text" id="tolInput" value="0.05" onkeydown="if(event.key==='Enter') runSearch()" />
-    </div>
-
-    <button class="btn-primary" onclick="runSearch()">Search</button>
+  <div class="mode-tabs" role="tablist">
+    <button class="mode-tab active" id="tabBtnSingle" role="tab" aria-selected="true" onclick="switchModeTab('single')">Single Shift Search</button>
+    <button class="mode-tab" id="tabBtnDeconv" role="tab" aria-selected="false" onclick="switchModeTab('deconv')">Multi-Peak Deconvolution</button>
   </div>
 
-  <div class="results-card">
-    <div class="results-meta">
-      <span id="resultCount">Enter a target chemical shift to search.</span>
-      <span>Tip: Click any matching row to inspect structure &amp; interactive NMR spectrum</span>
+  <!-- Tab 1: Single Shift Search -->
+  <div class="tab-panel active" id="panelSingle" role="tabpanel">
+    <div class="search-bar">
+      <div class="field">
+        <label for="nucleusSelect">Nucleus</label>
+        <select id="nucleusSelect" onchange="onNucleusChange()">
+          <option value="1H">¹H</option>
+          <option value="13C">¹³C</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="solventSelect">Deuterated Solvent</label>
+        <select id="solventSelect"></select>
+      </div>
+
+      <div class="field">
+        <label for="shiftInput">Target Shift (ppm)</label>
+        <input type="text" inputmode="decimal" id="shiftInput" placeholder="e.g. 1.55" onkeydown="if(event.key==='Enter') runSearch()" />
+      </div>
+
+      <div class="field tol">
+        <label for="tolInput">Tolerance (±)</label>
+        <input type="text" inputmode="decimal" id="tolInput" value="0.05" onkeydown="if(event.key==='Enter') runSearch()" />
+      </div>
+
+      <button class="btn-primary" onclick="runSearch()">Search</button>
     </div>
-    <table>
-      <thead>
-        <tr>
-          <th>Impurity</th>
-          <th>Atom Group</th>
-          <th>Multiplicity</th>
-          <th>Shift (ppm)</th>
-        </tr>
-      </thead>
-      <tbody id="resultsBody">
-        <tr><td colspan="4" class="empty-state">No search performed yet.</td></tr>
-      </tbody>
-    </table>
+
+    <div class="results-card">
+      <div class="results-meta">
+        <span id="resultCount">Enter a target chemical shift to search.</span>
+        <span>Tip: Click any matching row to inspect structure &amp; interactive NMR spectrum</span>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Impurity</th>
+              <th>Atom Group</th>
+              <th>Multiplicity</th>
+              <th>Shift (ppm)</th>
+              <th>Source</th>
+            </tr>
+          </thead>
+          <tbody id="resultsBody">
+            <tr><td colspan="5" class="empty-state">No search performed yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tab 2: Multi-Peak Deconvolution -->
+  <div class="tab-panel" id="panelDeconv" role="tabpanel">
+    <div class="deconv-card">
+      <div class="deconv-filters">
+        <div class="field">
+          <label for="deconvNucleusSelect">Nucleus</label>
+          <select id="deconvNucleusSelect" onchange="onDeconvNucleusChange()">
+            <option value="1H">¹H</option>
+            <option value="13C">¹³C</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="deconvSolventSelect">Deuterated Solvent</label>
+          <select id="deconvSolventSelect"></select>
+        </div>
+
+        <div class="field">
+          <label for="deconvTolInput">Tolerance (± ppm)</label>
+          <input type="text" inputmode="decimal" id="deconvTolInput" value="0.05" />
+        </div>
+
+        <div class="field">
+          <label for="deconvMinInput">Min signals</label>
+          <input type="number" inputmode="numeric" id="deconvMinInput" value="1" min="1" max="20" />
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="deconvPeakInput">Unassigned Peak List (ppm) — paste comma-, space-, or newline-separated chemical shifts</label>
+        <textarea id="deconvPeakInput" class="deconv-textarea" placeholder="e.g. 7.26, 3.72, 1.85, 1.26, 0.88" oninput="updateDeconvParsedPreview()"></textarea>
+      </div>
+
+      <div class="deconv-actions">
+        <span class="deconv-parsed" id="deconvParsedLabel">Parsed peaks: none</span>
+        <div class="deconv-btn-row">
+          <button type="button" class="btn-secondary" onclick="clearDeconvolution()">Clear</button>
+          <button type="button" class="btn-primary" onclick="runDeconvolution()">Deconvolve Spectrum</button>
+        </div>
+      </div>
+
+      <div class="deconv-summary" id="deconvSummary">
+        Paste an unassigned peak list above and click <b>Deconvolve Spectrum</b>.
+      </div>
+    </div>
+
+    <div class="results-card">
+      <div class="results-meta">
+        <span id="deconvResultCount">No deconvolution run yet.</span>
+        <span>Tip: Click any candidate row to view structure &amp; spectrum with matched peaks highlighted</span>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Impurity</th>
+              <th>Completeness</th>
+              <th>Mean |Δδ| (ppm)</th>
+              <th>Signal-by-Signal Breakdown</th>
+              <th>Source</th>
+            </tr>
+          </thead>
+          <tbody id="deconvResultsBody">
+            <tr><td colspan="5" class="empty-state">No deconvolution performed yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -349,13 +732,13 @@
   <div class="modal">
     <div class="modal-header">
       <h2 id="modalTitle">Impurity Details</h2>
-      <button class="modal-close" onclick="closeDetailModal()">&times;</button>
+      <button class="modal-close" aria-label="Close" onclick="closeDetailModal()">&times;</button>
     </div>
     <div class="modal-body">
       <div class="details-grid">
         <div class="struct-box" id="structBox">
           <img id="structImg" alt="2D Chemical Structure" />
-          <div id="noStructMsg" style="padding: 60px 10px; color: #8c959f; font-size: 0.85rem; display:none;">No structure image</div>
+          <div id="noStructMsg" style="padding: 45px 10px; color: #8c959f; font-size: 0.85rem; display:none;">No structure image</div>
         </div>
         <div class="props-list" id="propsBox"></div>
         <div class="mini-shifts">
@@ -369,16 +752,18 @@
       <div class="spectrum-section">
         <div class="spectrum-controls">
           <div>
-            <label for="freqInput"><b>Spectrometer (MHz):</b></label>
-            <input type="number" id="freqInput" value="400" min="60" max="1200" step="100" onchange="renderSpectrum()" />
+            <label for="freqInput"><b>MHz:</b></label>
+            <input type="number" inputmode="numeric" id="freqInput" value="400" min="60" max="1200" step="100" onchange="renderSpectrum()" />
           </div>
-          <label style="cursor:pointer;">
+          <label class="chk-label">
             <input type="checkbox" id="chkSolvent" onchange="renderSpectrum()" />
-            Overlay Residual Solvent
+            Residual Solvent
           </label>
-          <div style="margin-left:auto; display:flex; gap:6px;">
+          <div class="spectrum-btn-group">
+            <button onclick="zoomByFactor(0.75)" title="Zoom In">Zoom +</button>
+            <button onclick="zoomByFactor(1.33)" title="Zoom Out">Zoom −</button>
+            <button onclick="resetSpectrumZoom()">Reset</button>
             <button onclick="saveSpectrumPNG()">Save PNG</button>
-            <button onclick="resetSpectrumZoom()">Reset Zoom</button>
           </div>
         </div>
 
@@ -388,15 +773,10 @@
 
         <div class="status-strip">
           <code id="cursorReadout">Cursor: — ppm</code>
-          <span>Left-drag: Zoom region &nbsp;|&nbsp; Scroll: Zoom cursor &nbsp;|&nbsp; Right-drag: Pan &nbsp;|&nbsp; Double-click: Reset</span>
+          <span id="gestureHint">Touch: 1-finger pan, 2-finger pinch zoom, double-tap reset</span>
         </div>
 
-        <div class="citation-strip">
-          <b>Reference:</b> Fulmer, G. R.; Miller, A. J. M.; Sherden, N. H.; Gottlieb, H. E.; Nudelman, A.; Stoltz, B. M.; Bercaw, J. E.; Goldberg, K. I.
-          NMR Chemical Shifts of Trace Impurities: Common Laboratory Solvents, Organics, and Gases in Deuterated Solvents Relevant to the Organometallic Chemist.
-          <i>Organometallics</i> <b>2010</b>, <i>29</i> (9), 2176–2179.
-          <a href="https://doi.org/10.1021/om100106e" target="_blank" rel="noopener noreferrer">https://doi.org/10.1021/om100106e</a>
-        </div>
+        <div class="citation-strip" id="citationStrip"></div>
       </div>
     </div>
   </div>
@@ -404,10 +784,10 @@
 
 <!-- Help / About Modal -->
 <div class="modal-backdrop" id="infoModal" onclick="if(event.target===this) this.classList.remove('open')">
-  <div class="modal" style="max-width: 560px;">
+  <div class="modal" style="max-width: 620px;">
     <div class="modal-header">
       <h2 id="infoTitle">Info</h2>
-      <button class="modal-close" onclick="document.getElementById('infoModal').classList.remove('open')">&times;</button>
+      <button class="modal-close" aria-label="Close" onclick="document.getElementById('infoModal').classList.remove('open')">&times;</button>
     </div>
     <div class="modal-body" id="infoBody" style="font-size: 0.92rem;"></div>
   </div>
@@ -416,6 +796,22 @@
 <script>
 // Embedded database payload populated by export_web_data.py
 const NMR_DB = __NMR_DATA_PLACEHOLDER__;
+
+const CITATIONS = {
+  fulmer2010: {
+    short: "Fulmer et al., 2010",
+    acs: `Fulmer, G. R.; Miller, A. J. M.; Sherden, N. H.; Gottlieb, H. E.; Nudelman, A.; Stoltz, B. M.; Bercaw, J. E.; Goldberg, K. I. NMR Chemical Shifts of Trace Impurities: Common Laboratory Solvents, Organics, and Gases in Deuterated Solvents Relevant to the Organometallic Chemist. <i>Organometallics</i> <b>2010</b>, <i>29</i> (9), 2176–2179. <a href="https://doi.org/10.1021/om100106e" target="_blank" rel="noopener noreferrer">https://doi.org/10.1021/om100106e</a>`
+  },
+  babij2016: {
+    short: "Babij et al., 2016",
+    acs: `Babij, N. R.; McCusker, E. O.; Whiteker, G. T.; Canturk, B.; Choy, N.; Creemer, L. C.; De Amicis, C. V.; Hewlett, N. M.; Johnson, P. L.; Knobelsdorf, J. A.; Li, F.; Lorsbach, B. A.; Nugent, B. M.; Ryan, S. J.; Smith, M. R.; Yang, Q. NMR Chemical Shifts of Trace Impurities: Industrially Preferred Solvents Used in Process and Green Chemistry. <i>Org. Process Res. Dev.</i> <b>2016</b>, <i>20</i> (3), 661–667. <a href="https://doi.org/10.1021/acs.oprd.5b00417" target="_blank" rel="noopener noreferrer">https://doi.org/10.1021/acs.oprd.5b00417</a>`
+  }
+};
+
+function resolveCitation(rawSource) {
+  const s = String(rawSource || "").toLowerCase();
+  return s.includes("babij") ? CITATIONS.babij2016 : CITATIONS.fulmer2010;
+}
 
 const RESIDUAL_SOLVENTS = {
   "CDCl3": [7.26, 77.16, "t"],
@@ -455,34 +851,41 @@ function formatAtomGroupHTML(text) {
 }
 
 function parseShiftBounds(raw) {
-  if (!raw && raw !== 0) return null;
-  const s = String(raw).trim().replace(/,/g, ".").replace(/[–—]/g, "-");
-  if (/^[-+]?\d+(?:\.\d+)?$/.test(s)) {
-    const v = Number(s);
-    return [v, v];
-  }
-  const rangeMatch = s.match(/^([-+]?\d+(?:\.\d+)?)\s*(?:-|to|\.\.)\s*([-+]?\d+(?:\.\d+)?)$/i);
-  if (rangeMatch) {
-    const a = Number(rangeMatch[1]);
-    const b = Number(rangeMatch[2]);
-    return [Math.min(a, b), Math.max(a, b)];
-  }
-  const nums = (s.match(/(?:^|(?<=[\s(\[-]|to))[-+]?\d+(?:\.\d+)?/gi) || []).map(Number);
-  if (nums.length >= 2) return [Math.min(nums[0], nums[1]), Math.max(nums[0], nums[1])];
-  if (nums.length === 1) return [nums[0], nums[0]];
+  if (raw === null || raw === undefined) return null;
+  const s = String(raw).trim().replace(/,/g, ".");
+  if (s === "") return null;
+
+  // Split only on dashes immediately following a digit so negative shifts stay intact
+  const parts = s
+    .replace(/(\d)\s*[-–—−]\s*/g, "$1|")
+    .split("|")
+    .map(part => Number(part.trim()))
+    .filter(n => Number.isFinite(n));
+
+  if (parts.length >= 2) return [Math.min(parts[0], parts[1]), Math.max(parts[0], parts[1])];
+  if (parts.length === 1) return [parts[0], parts[0]];
   return null;
 }
 
-// Initialize solvent dropdown
 window.addEventListener("DOMContentLoaded", () => {
   const solvents = [...new Set(NMR_DB.shifts.map(s => s.solvent))].sort();
-  const sel = document.getElementById("solventSelect");
-  solvents.forEach(sol => {
-    const opt = document.createElement("option");
-    opt.value = sol;
-    opt.textContent = toSub(sol);
-    sel.appendChild(opt);
+  ["solventSelect", "deconvSolventSelect"].forEach(id => {
+    const sel = document.getElementById(id);
+    if (!sel) return;
+    solvents.forEach(sol => {
+      const opt = document.createElement("option");
+      opt.value = sol;
+      opt.textContent = toSub(sol);
+      sel.appendChild(opt);
+    });
   });
+
+  // Adapt status bar gesture hint for desktop vs touch screens
+  const isTouch = ("ontouchstart" in window) || (navigator.maxTouchPoints > 0);
+  if (!isTouch) {
+    document.getElementById("gestureHint").textContent =
+      "Left-drag: Zoom region | Scroll: Zoom cursor | Right-drag: Pan | Double-click: Reset";
+  }
 });
 
 function onNucleusChange() {
@@ -493,9 +896,12 @@ function onNucleusChange() {
 }
 
 function runSearch() {
+  const shiftInput = document.getElementById("shiftInput");
+  shiftInput.blur(); // Dismiss mobile keyboard so results are immediately visible
+
   const nucleus = document.getElementById("nucleusSelect").value;
   const solvent = document.getElementById("solventSelect").value;
-  const target = parseFloat(document.getElementById("shiftInput").value.replace(",", "."));
+  const target = parseFloat(shiftInput.value.replace(",", "."));
   const tol = parseFloat(document.getElementById("tolInput").value.replace(",", "."));
 
   if (Number.isNaN(target) || Number.isNaN(tol)) {
@@ -515,36 +921,347 @@ function runSearch() {
   const tbody = document.getElementById("resultsBody");
   tbody.innerHTML = "";
   document.getElementById("resultCount").textContent =
-    `${matches.length} matching signal(s) found in ${toSub(solvent)} (${toSup(nucleus)})`;
+    `${matches.length} match(es) in ${toSub(solvent)} (${toSup(nucleus)})`;
 
   if (matches.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="4" class="empty-state">No impurities found within ${target.toFixed(2)} ± ${tol.toFixed(2)} ppm.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="5" class="empty-state">No impurities found within ${target.toFixed(2)} ± ${tol.toFixed(2)} ppm.</td></tr>`;
     return;
   }
 
+  const isMobileCard = window.innerWidth <= 600;
   matches.forEach(({ row, bounds }) => {
     const tr = document.createElement("tr");
     const mid = (bounds[0] + bounds[1]) / 2;
-    tr.innerHTML = `
-      <td><strong>${row.impurity}</strong></td>
-      <td>${formatAtomGroupHTML(row.atom_group)}</td>
-      <td>${row.multiplicity || "-"}</td>
-      <td>${row.shift}</td>
-    `;
+    const cite = resolveCitation(row.source);
+
+    if (isMobileCard) {
+      const groupHtml = formatAtomGroupHTML(row.atom_group) || "Signal";
+      const multText = row.multiplicity ? ` (${row.multiplicity})` : "";
+      tr.innerHTML = `
+        <td class="col-imp"><strong>${row.impurity}</strong></td>
+        <td class="col-shift">${row.shift} ppm</td>
+        <td class="col-meta">${groupHtml}${multText} · ${cite.short}</td>
+      `;
+    } else {
+      tr.innerHTML = `
+        <td><strong>${row.impurity}</strong></td>
+        <td>${formatAtomGroupHTML(row.atom_group)}</td>
+        <td>${row.multiplicity || "-"}</td>
+        <td>${row.shift}</td>
+        <td><span class="source-badge">${cite.short}</span></td>
+      `;
+    }
     tr.onclick = () => openDetailModal(row.impurity, row.cas_number, solvent, nucleus, mid);
     tbody.appendChild(tr);
   });
 }
 
+function switchModeTab(tabName) {
+  const isSingle = tabName === "single";
+  document.getElementById("tabBtnSingle").classList.toggle("active", isSingle);
+  document.getElementById("tabBtnSingle").setAttribute("aria-selected", String(isSingle));
+  document.getElementById("tabBtnDeconv").classList.toggle("active", !isSingle);
+  document.getElementById("tabBtnDeconv").setAttribute("aria-selected", String(!isSingle));
+
+  document.getElementById("panelSingle").classList.toggle("active", isSingle);
+  document.getElementById("panelDeconv").classList.toggle("active", !isSingle);
+}
+
 // ------------------------------------------------------------------
-// Detail Modal & Interactive Canvas Spectrum Viewer
+// Multi-Peak Spectrum Deconvolution
+// ------------------------------------------------------------------
+let lastDeconvCandidates = [];
+
+function onDeconvNucleusChange() {
+  const nuc = document.getElementById("deconvNucleusSelect").value;
+  const tolEl = document.getElementById("deconvTolInput");
+  if (nuc === "13C" && tolEl.value.trim() === "0.05") tolEl.value = "0.50";
+  if (nuc === "1H" && tolEl.value.trim() === "0.50") tolEl.value = "0.05";
+}
+
+function parsePeakList(rawText) {
+  if (!rawText || !rawText.trim()) return [];
+  let text = rawText.trim();
+  if (!text.includes(".") && /\d,\d/.test(text) && !/,\s+/.test(text)) {
+    text = text.replace(/(\d),(\d)/g, "$1.$2");
+  }
+  const tokens = text.match(/[-+]?\d+(?:\.\d+)?/g) || [];
+  const peaks = [];
+  for (const tok of tokens) {
+    const val = Number(tok);
+    if (!Number.isFinite(val)) continue;
+    if (val >= -50.0 && val <= 400.0) {
+      if (!peaks.some(existing => Math.abs(val - existing) < 1e-4)) {
+        peaks.push(val);
+      }
+    }
+  }
+  return peaks;
+}
+
+function updateDeconvParsedPreview() {
+  const peaks = parsePeakList(document.getElementById("deconvPeakInput").value);
+  const lbl = document.getElementById("deconvParsedLabel");
+  if (peaks.length === 0) {
+    lbl.textContent = "Parsed peaks: none";
+  } else {
+    lbl.textContent = `Parsed ${peaks.length} peak(s): ${peaks.map(p => p.toFixed(2)).join(", ")} ppm`;
+  }
+}
+
+function clearDeconvolution() {
+  document.getElementById("deconvPeakInput").value = "";
+  document.getElementById("deconvParsedLabel").textContent = "Parsed peaks: none";
+  document.getElementById("deconvSummary").innerHTML =
+    "Paste an unassigned peak list above and click <b>Deconvolve Spectrum</b>.";
+  document.getElementById("deconvResultCount").textContent = "No deconvolution run yet.";
+  document.getElementById("deconvResultsBody").innerHTML =
+    '<tr><td colspan="5" class="empty-state">No deconvolution performed yet.</td></tr>';
+  lastDeconvCandidates = [];
+}
+
+function deconvolveShifts(shiftRows, queryPeaks, nucleus, solvent, tolerance, minMatches = 1) {
+  if (!queryPeaks || queryPeaks.length === 0) return { candidates: [], unexplained: [] };
+
+  const dedupTol = nucleus === "1H" ? 0.03 : 0.30;
+  const grouped = new Map();
+
+  for (const row of shiftRows) {
+    if (row.nucleus !== nucleus || row.solvent !== solvent) continue;
+    const bounds = parseShiftBounds(row.shift);
+    if (!bounds) continue;
+    const center = (bounds[0] + bounds[1]) / 2.0;
+    const imp = String(row.impurity || "").trim();
+    if (!imp) continue;
+
+    if (!grouped.has(imp)) {
+      grouped.set(imp, {
+        impurity: imp,
+        cas_number: String(row.cas_number || ""),
+        signals: [],
+        sources: []
+      });
+    }
+    const entry = grouped.get(imp);
+    if (!entry.cas_number && row.cas_number) {
+      entry.cas_number = String(row.cas_number);
+    }
+
+    const srcShort = resolveCitation(row.source).short;
+    if (!entry.sources.includes(srcShort)) {
+      entry.sources.push(srcShort);
+    }
+
+    const atomNorm = String(row.atom_group || "").replace(/\s+/g, "").toLowerCase();
+    const isDup = entry.signals.some(existing =>
+      Math.abs(existing.center - center) <= dedupTol &&
+      (!atomNorm || !existing.atom_norm || atomNorm === existing.atom_norm)
+    );
+    if (!isDup) {
+      entry.signals.push({
+        atom_group: String(row.atom_group || ""),
+        atom_norm: atomNorm,
+        multiplicity: String(row.multiplicity || "-"),
+        shift: String(row.shift || ""),
+        bounds,
+        center
+      });
+    }
+  }
+
+  const candidates = [];
+  const explainedQueries = new Set();
+
+  for (const data of grouped.values()) {
+    const sigs = [...data.signals].sort((a, b) => b.center - a.center);
+    const totalSignals = sigs.length;
+    if (totalSignals === 0) continue;
+
+    const details = [];
+    let matchedCount = 0;
+    const absErrors = [];
+
+    for (const s of sigs) {
+      const [low, high] = s.bounds;
+      const center = s.center;
+      const matchingIndices = [];
+      queryPeaks.forEach((q, idx) => {
+        if ((low - tolerance) <= q && q <= (high + tolerance)) {
+          matchingIndices.push(idx);
+        }
+      });
+
+      if (matchingIndices.length > 0) {
+        let bestIdx = matchingIndices[0];
+        let bestDist = Math.abs(queryPeaks[bestIdx] - center);
+        for (const idx of matchingIndices) {
+          const d = Math.abs(queryPeaks[idx] - center);
+          if (d < bestDist) {
+            bestDist = d;
+            bestIdx = idx;
+          }
+        }
+        const bestQ = queryPeaks[bestIdx];
+        const delta = bestQ - center;
+        matchedCount += 1;
+        absErrors.push(Math.abs(delta));
+        for (const idx of matchingIndices) explainedQueries.add(idx);
+
+        details.push({
+          atom_group: s.atom_group,
+          multiplicity: s.multiplicity,
+          catalog_shift: s.shift,
+          center,
+          matched_query: bestQ,
+          delta_ppm: delta,
+          is_matched: true
+        });
+      } else {
+        details.push({
+          atom_group: s.atom_group,
+          multiplicity: s.multiplicity,
+          catalog_shift: s.shift,
+          center,
+          matched_query: null,
+          delta_ppm: null,
+          is_matched: false
+        });
+      }
+    }
+
+    if (matchedCount >= minMatches) {
+      const completeness = matchedCount / totalSignals;
+      const meanErr = absErrors.length > 0
+        ? absErrors.reduce((a, b) => a + b, 0) / absErrors.length
+        : 999.0;
+      const matchedQueries = details
+        .filter(d => d.is_matched)
+        .map(d => d.matched_query);
+
+      candidates.push({
+        impurity: data.impurity,
+        cas_number: data.cas_number,
+        solvent,
+        nucleus,
+        matched_count: matchedCount,
+        total_signals: totalSignals,
+        completeness,
+        mean_abs_error: meanErr,
+        signals: details,
+        sources: data.sources,
+        matched_queries: matchedQueries
+      });
+    }
+  }
+
+  candidates.sort((a, b) => {
+    const compDiff = Math.round(b.completeness * 1e6) - Math.round(a.completeness * 1e6);
+    if (compDiff !== 0) return compDiff;
+    if (b.matched_count !== a.matched_count) return b.matched_count - a.matched_count;
+    if (Math.abs(a.mean_abs_error - b.mean_abs_error) > 1e-9) return a.mean_abs_error - b.mean_abs_error;
+    return a.impurity.toLowerCase().localeCompare(b.impurity.toLowerCase());
+  });
+
+  const unexplained = queryPeaks.filter((_, idx) => !explainedQueries.has(idx));
+  return { candidates, unexplained };
+}
+
+function runDeconvolution() {
+  const peakInput = document.getElementById("deconvPeakInput");
+  peakInput.blur();
+
+  const peaks = parsePeakList(peakInput.value);
+  if (peaks.length === 0) {
+    alert("Please enter at least one numeric chemical shift (ppm).");
+    return;
+  }
+
+  const tol = parseFloat(document.getElementById("deconvTolInput").value.replace(",", "."));
+  if (Number.isNaN(tol) || tol < 0) {
+    alert("Please enter a valid numeric tolerance.");
+    return;
+  }
+
+  const minMatches = Math.max(1, parseInt(document.getElementById("deconvMinInput").value, 10) || 1);
+  const nucleus = document.getElementById("deconvNucleusSelect").value;
+  const solvent = document.getElementById("deconvSolventSelect").value;
+
+  const { candidates, unexplained } = deconvolveShifts(
+    NMR_DB.shifts, peaks, nucleus, solvent, tol, minMatches
+  );
+  lastDeconvCandidates = candidates;
+
+  const unexpStr = unexplained.length === 0
+    ? "All queried peaks matched ≥1 candidate."
+    : "Unexplained peaks: " + unexplained.map(u => `${u.toFixed(2)} ppm`).join(", ");
+
+  document.getElementById("deconvSummary").innerHTML =
+    `<b>${candidates.length} candidate impurity(ies)</b> ranked across ${peaks.length} input peak(s) ` +
+    `in ${toSub(solvent)} (${toSup(nucleus)}, ±${tol.toFixed(2)} ppm) &nbsp;|&nbsp; ${unexpStr}`;
+
+  document.getElementById("deconvResultCount").textContent =
+    `${candidates.length} candidate(s) in ${toSub(solvent)} (${toSup(nucleus)})`;
+
+  const tbody = document.getElementById("deconvResultsBody");
+  tbody.innerHTML = "";
+
+  if (candidates.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="5" class="empty-state">No candidate impurities matched at least ${minMatches} signal(s) within ±${tol.toFixed(2)} ppm.</td></tr>`;
+    return;
+  }
+
+  const isMobileCard = window.innerWidth <= 600;
+  candidates.forEach((cand, idx) => {
+    const tr = document.createElement("tr");
+    const pct = Math.round(cand.completeness * 100);
+    const badgeCls = pct === 100 ? "comp-badge comp-100" : (pct >= 50 ? "comp-badge comp-50" : "comp-badge");
+    const compText = `Matched ${cand.matched_count}/${cand.total_signals} (${pct}%)`;
+
+    const breakdownHtml = cand.signals.map(s => {
+      const grp = formatAtomGroupHTML(s.atom_group) || "Signal";
+      if (s.is_matched) {
+        const signDelta = `${s.delta_ppm >= 0 ? "+" : ""}${s.delta_ppm.toFixed(2)}`;
+        return `<span class="sig-chip matched">✓ ${grp} (${s.catalog_shift} → ${s.matched_query.toFixed(2)}, Δ${signDelta})</span>`;
+      }
+      return `<span class="sig-chip">✗ ${grp} (${s.catalog_shift})</span>`;
+    }).join(" ");
+
+    const sourceHtml = cand.sources
+      .map(src => `<span class="source-badge">${src}</span>`)
+      .join(" ");
+
+    if (isMobileCard) {
+      tr.innerHTML = `
+        <td class="col-imp"><strong>${cand.impurity}</strong></td>
+        <td class="col-shift">${cand.matched_count}/${cand.total_signals} (${pct}%)</td>
+        <td class="col-meta">Mean |Δδ|: ${cand.mean_abs_error.toFixed(3)} ppm · ${cand.sources.join(", ")}<br>${breakdownHtml}</td>
+      `;
+    } else {
+      tr.innerHTML = `
+        <td><strong>${cand.impurity}</strong></td>
+        <td><span class="${badgeCls}">${compText}</span></td>
+        <td>${cand.mean_abs_error.toFixed(3)}</td>
+        <td>${breakdownHtml}</td>
+        <td>${sourceHtml}</td>
+      `;
+    }
+    tr.onclick = () => openDetailModal(
+      cand.impurity, cand.cas_number, cand.solvent, cand.nucleus, cand.matched_queries
+    );
+    tbody.appendChild(tr);
+  });
+}
+
+
+// ------------------------------------------------------------------
+// Detail Modal & Unified Pointer (Mouse + Touch Pinch/Pan) Spectrum Viewer
 // ------------------------------------------------------------------
 let specState = {
   impurity: "",
   solvent: "",
   nucleus: "1H",
   shifts: [],
-  targetShift: null,
+  targetShifts: [],
   xMin: -0.5,
   xMax: 11.5,
   defaultXMin: -0.5,
@@ -574,17 +1291,23 @@ function openDetailModal(impurity, cas, solvent, nucleus, matchedShift) {
 
   const fmtFormula = prop.formula ? prop.formula.replace(/([0-9]+)/g, "<sub>$1</sub>") : "N/A";
   document.getElementById("propsBox").innerHTML = `
-    <div><b>CAS Number:</b> ${cas || "Not specified"}</div>
+    <div><b>CAS:</b> ${cas || "Not specified"}</div>
     <div><b>Formula:</b> ${fmtFormula}</div>
-    <div><b>Melting Point:</b> ${prop.melting_point || "N/A"}</div>
-    <div><b>Boiling Point:</b> ${prop.boiling_point || "N/A"}</div>
+    <div><b>Melting Pt:</b> ${prop.melting_point || "N/A"}</div>
+    <div><b>Boiling Pt:</b> ${prop.boiling_point || "N/A"}</div>
     <div><b>Density:</b> ${prop.density || "N/A"}</div>
-    <div><b>Flash Point:</b> ${prop.flash_point || "N/A"}</div>
+    <div><b>Flash Pt:</b> ${prop.flash_point || "N/A"}</div>
   `;
 
   const impShifts = NMR_DB.shifts.filter(
     s => s.impurity === impurity && s.solvent === solvent && s.nucleus === nucleus
   );
+
+  const uniqueCitations = [...new Set(impShifts.map(s => resolveCitation(s.source).acs))];
+  const refsToShow = uniqueCitations.length > 0 ? uniqueCitations : [CITATIONS.fulmer2010.acs];
+  document.getElementById("citationStrip").innerHTML =
+    `<b>${refsToShow.length > 1 ? "References:" : "Reference:"}</b> ` +
+    refsToShow.join("<br>");
 
   const headEl = document.getElementById("miniShiftHead");
   const bodyEl = document.getElementById("miniShiftBody");
@@ -608,7 +1331,9 @@ function openDetailModal(impurity, cas, solvent, nucleus, matchedShift) {
   specState.solvent = solvent;
   specState.nucleus = nucleus;
   specState.shifts = impShifts;
-  specState.targetShift = matchedShift;
+  specState.targetShifts = Array.isArray(matchedShift)
+    ? matchedShift.filter(v => v !== null && v !== undefined && Number.isFinite(Number(v))).map(Number)
+    : (matchedShift !== null && matchedShift !== undefined && Number.isFinite(Number(matchedShift)) ? [Number(matchedShift)] : []);
 
   const isH = nucleus === "1H";
   let xMin = isH ? -0.5 : -5.0;
@@ -647,21 +1372,86 @@ function inferProtonCount(atomGroup) {
   return noParens.includes("H") ? 1 : 1;
 }
 
-function multipletPattern(mult) {
-  const m = (mult || "s").trim().toLowerCase();
-  const map = {
-    "s": [1], "br s": [1], "br": [1],
-    "d": [1, 1], "t": [1, 2, 1], "q": [1, 3, 3, 1],
-    "quint": [1, 4, 6, 4, 1], "pent": [1, 4, 6, 4, 1],
-    "sext": [1, 5, 10, 10, 5, 1], "sept": [1, 6, 15, 20, 15, 6, 1],
-    "m": [1, 2, 3, 2, 1]
+function comb(n, k) {
+  if (k < 0 || k > n) return 0;
+  if (k === 0 || k === n) return 1;
+  let res = 1;
+  for (let i = 1; i <= k; i++) res = (res * (n - i + 1)) / i;
+  return res;
+}
+
+function synthesizeMultiplet(mult, defaultJHz = 7.0, rangeSpanPpm = 0.0, freqMHz = 400.0) {
+  const raw = (mult || "s").trim().toLowerCase();
+  const cleaned = raw
+    .replace(/\b(app(?:arent)?|br(?:oad)?|obsc(?:ured)?)\b\.?/g, " ")
+    .replace(/\bhz\b/g, " ")
+    .trim();
+
+  const jValues = (cleaned.match(/\d+(?:\.\d+)?/g) || []).map(Number);
+  const codeMatch = cleaned.match(/^([a-z]+)/);
+  const code = codeMatch ? codeMatch[1] : "s";
+
+  const wordToN = {
+    "s": [1], "singlet": [1],
+    "d": [2], "doublet": [2],
+    "t": [3], "triplet": [3],
+    "q": [4], "quartet": [4],
+    "quint": [5], "pent": [5], "quintet": [5], "pentet": [5],
+    "sext": [6], "sextet": [6],
+    "sept": [7], "septet": [7],
+    "oct": [8], "octet": [8],
+    "non": [9], "nonet": [9],
+    "m": [-1], "multiplet": [-1]
   };
-  return map[m] || [1];
+
+  let nList;
+  if (Object.prototype.hasOwnProperty.call(wordToN, code)) {
+    nList = wordToN[code];
+  } else if (/^[dtq]+$/.test(code)) {
+    const letterMap = { "d": 2, "t": 3, "q": 4 };
+    nList = [...code].map(ch => letterMap[ch]);
+  } else {
+    nList = [1];
+  }
+
+  if (nList.length === 1 && nList[0] === -1) {
+    const weights = [1, 2, 3, 2, 1];
+    const tot = 9;
+    const stepPpm = rangeSpanPpm > 0.02
+      ? (rangeSpanPpm / 4.0)
+      : ((jValues.length > 0 ? jValues[0] : defaultJHz) / freqMHz);
+    return weights.map((w, i) => ({ offsetPpm: (i - 2.0) * stepPpm, weight: w / tot }));
+  }
+
+  let lines = [{ offsetPpm: 0.0, weight: 1.0 }];
+  nList.forEach((nLines, stepIdx) => {
+    if (nLines <= 1) return;
+    const jHz = stepIdx < jValues.length
+      ? jValues[stepIdx]
+      : (jValues.length > 0 ? jValues[jValues.length - 1] : defaultJHz);
+    const jPpm = jHz / freqMHz;
+    const pascal = Array.from({ length: nLines }, (_, k) => comb(nLines - 1, k));
+    const totP = pascal.reduce((a, b) => a + b, 0);
+    const nextLines = [];
+    for (const base of lines) {
+      for (let k = 0; k < nLines; k++) {
+        nextLines.push({
+          offsetPpm: base.offsetPpm + (k - (nLines - 1) / 2.0) * jPpm,
+          weight: base.weight * (pascal[k] / totP)
+        });
+      }
+    }
+    lines = nextLines;
+  });
+
+  return lines;
 }
 
 function renderSpectrum() {
   const canvas = document.getElementById("nmrCanvas");
   const rect = canvas.parentElement.getBoundingClientRect();
+  if (rect.width === 0 || rect.height === 0) return;
+
   const dpr = window.devicePixelRatio || 1;
   canvas.width = rect.width * dpr;
   canvas.height = rect.height * dpr;
@@ -671,7 +1461,13 @@ function renderSpectrum() {
 
   const W = rect.width;
   const H = rect.height;
-  const pad = { top: 28, right: 24, bottom: 42, left: 48 };
+  const isCompact = W < 520;
+  const pad = {
+    top: 24,
+    right: isCompact ? 12 : 24,
+    bottom: 38,
+    left: isCompact ? 16 : 44
+  };
   const plotW = W - pad.left - pad.right;
   const plotH = H - pad.top - pad.bottom;
 
@@ -681,42 +1477,50 @@ function renderSpectrum() {
 
   const isH = specState.nucleus === "1H";
   const freqMHz = Number(document.getElementById("freqInput").value) || 400;
-  const jPpm = 7.0 / freqMHz;
   const fwhm = isH ? (1.4 / freqMHz) : 0.14;
   const gamma = fwhm / 2.0;
 
-  // Build peak list
   let peaks = [];
   specState.shifts.forEach(s => {
     const b = parseShiftBounds(s.shift);
     if (!b) return;
     const center = (b[0] + b[1]) / 2;
-    const tol = isH ? 0.05 : 0.5;
-    const isMatch = specState.targetShift !== null && Math.abs(center - specState.targetShift) <= tol;
+    const spanPpm = b[1] - b[0];
+    const multRaw = (s.multiplicity || "s").trim();
     peaks.push({
       center,
+      bounds: b,
       dispGroup: formatAtomGroupUnicode(s.atom_group),
-      mult: (s.multiplicity || "s").trim(),
+      mult: multRaw,
       integral: isH ? inferProtonCount(s.atom_group) : 1,
-      pattern: isH ? multipletPattern(s.multiplicity) : [1],
-      isMatch
+      lines: isH ? synthesizeMultiplet(multRaw, 7.0, spanPpm, freqMHz) : [{ offsetPpm: 0, weight: 1 }],
+      isBroad: isH && /\bbr/i.test(multRaw),
+      isMatch: false
     });
   });
 
-  // Keep only closest peak highlighted red
-  if (specState.targetShift !== null && peaks.some(p => p.isMatch)) {
-    let bestIdx = 0;
-    let bestDist = Infinity;
-    peaks.forEach((p, idx) => {
-      const d = Math.abs(p.center - specState.targetShift);
-      if (d < bestDist) { bestDist = d; bestIdx = idx; }
+  // For each target shift, highlight its closest matching resonance in red
+  if (specState.targetShifts && specState.targetShifts.length > 0 && peaks.length > 0) {
+    const tol = isH ? 0.08 : 0.8;
+    specState.targetShifts.forEach(tShift => {
+      let bestIdx = -1;
+      let bestDist = Infinity;
+      peaks.forEach((p, idx) => {
+        const inRange = (p.bounds[0] - tol) <= tShift && tShift <= (p.bounds[1] + tol);
+        const d = Math.abs(p.center - tShift);
+        if (inRange && d < bestDist) {
+          bestDist = d;
+          bestIdx = idx;
+        }
+      });
+      if (bestIdx >= 0) {
+        peaks[bestIdx].isMatch = true;
+      }
     });
-    peaks.forEach((p, idx) => { p.isMatch = (idx === bestIdx); });
   }
   peaks.sort((a, b) => b.center - a.center);
 
-  // Sample Lorentzian curves across visible [xMin, xMax]
-  const N = 2400;
+  const N = 2200;
   const xMin = specState.xMin;
   const xMax = specState.xMax;
   const xs = new Float64Array(N);
@@ -724,45 +1528,126 @@ function renderSpectrum() {
   const yMatch = new Float64Array(N);
 
   for (let i = 0; i < N; i++) {
-    xs[i] = xMax - (i / (N - 1)) * (xMax - xMin); // High ppm on left
+    xs[i] = xMax - (i / (N - 1)) * (xMax - xMin);
   }
 
   peaks.forEach(p => {
-    const nLines = p.pattern.length;
-    const totW = p.pattern.reduce((a, b) => a + b, 0);
     const targetArr = p.isMatch ? yMatch : yOther;
-
-    p.pattern.forEach((w, idx) => {
-      const pos = p.center + (idx - (nLines - 1) / 2) * jPpm;
-      const amp = p.integral * (w / totW);
+    const peakGamma = gamma * (p.isBroad ? 2.2 : 1.0);
+    p.lines.forEach(line => {
+      const pos = p.center + line.offsetPpm;
+      const amp = p.integral * line.weight;
       for (let i = 0; i < N; i++) {
         const dx = xs[i] - pos;
-        targetArr[i] += amp * (gamma * gamma) / (dx * dx + gamma * gamma);
+        targetArr[i] += amp * (peakGamma * peakGamma) / (dx * dx + peakGamma * peakGamma);
       }
     });
   });
 
-  let yMax = 0.1;
+  // Compute true local maximum across each multiplet's line span
+  peaks.forEach(p => {
+    const halfSpan = p.lines.reduce((m, l) => Math.max(m, Math.abs(l.offsetPpm)), 0) + 3.0 * gamma;
+    let maxVal = 0;
+    for (let i = 0; i < N; i++) {
+      if (xs[i] >= p.center - halfSpan && xs[i] <= p.center + halfSpan) {
+        const v = yOther[i] + yMatch[i];
+        if (v > maxVal) maxVal = v;
+      }
+    }
+    if (maxVal === 0) {
+      const idx = Math.min(N - 1, Math.max(0, Math.round(((xMax - p.center) / (xMax - xMin)) * (N - 1))));
+      maxVal = yOther[idx] + yMatch[idx];
+    }
+    p.peakMaxVal = maxVal;
+  });
+
+  let rawYMax = 0.1;
   for (let i = 0; i < N; i++) {
     const tot = yOther[i] + yMatch[i];
-    if (tot > yMax) yMax = tot;
+    if (tot > rawYMax) rawYMax = tot;
   }
-  yMax *= 1.38;
 
   const ppmToPx = ppm => pad.left + ((xMax - ppm) / (xMax - xMin)) * plotW;
+
+  // Compute 2D collision-free label positions (tallest peaks placed first)
+  const visiblePeaks = peaks
+    .filter(p => p.center >= xMin && p.center <= xMax)
+    .sort((a, b) => b.peakMaxVal - a.peakMaxVal);
+
+  let yMax = rawYMax * 1.42;
+  let labelLayouts = [];
+
+  for (let pass = 0; pass < 2; pass++) {
+    const valToPy = val => pad.top + plotH - (val / yMax) * plotH;
+    const placedBoxes = [];
+    labelLayouts = [];
+    let minTopY = pad.top + 8;
+
+    for (const p of visiblePeaks) {
+      const px = ppmToPx(p.center);
+      const peakPy = valToPy(p.peakMaxVal);
+
+      const multStr = isH ? (p.mult && p.mult !== "-" ? `${p.mult}, ${p.integral}H` : `${p.integral}H`) : "";
+      const line1 = isH
+        ? (p.dispGroup ? `${p.dispGroup} (${multStr})` : `(${multStr})`)
+        : (p.dispGroup || "C");
+      const line2 = `${p.center.toFixed(2)} ppm`;
+
+      ctx.font = p.isMatch ? "bold 10.5px sans-serif" : "10.5px sans-serif";
+      const boxW = Math.max(ctx.measureText(line1).width, ctx.measureText(line2).width) + 10;
+      const boxH = 28;
+      const boxX = Math.min(pad.left + plotW - boxW, Math.max(pad.left, px - boxW / 2));
+
+      // Find highest spectrum point anywhere beneath [boxX - 4, boxX + boxW + 4]
+      let minTracePy = peakPy;
+      for (let i = 0; i < N; i++) {
+        const tPx = pad.left + (i / (N - 1)) * plotW;
+        if (tPx >= boxX - 4 && tPx <= boxX + boxW + 4) {
+          const tPy = valToPy(yOther[i] + yMatch[i]);
+          if (tPy < minTracePy) minTracePy = tPy;
+        }
+      }
+
+      let boxY = minTracePy - 8 - boxH;
+      let moved = true;
+      while (moved) {
+        moved = false;
+        for (const b of placedBoxes) {
+          if (boxX < b.x + b.w + 4 && boxX + boxW + 4 > b.x && boxY < b.y + b.h + 5 && boxY + boxH + 5 > b.y) {
+            boxY = b.y - 5 - boxH;
+            moved = true;
+          }
+        }
+      }
+
+      placedBoxes.push({ x: boxX, y: boxY, w: boxW, h: boxH });
+      if (boxY < minTopY) minTopY = boxY;
+      labelLayouts.push({ p, px, peakPy, boxX, boxY, boxW, boxH, line1, line2 });
+    }
+
+    // If stacked labels rise above the top of the plot, expand yMax and re-run once
+    if (minTopY < pad.top + 4 && pass === 0) {
+      const overflowPx = (pad.top + 8) - minTopY;
+      yMax *= 1 + (overflowPx / Math.max(plotH * 0.65, 80));
+    } else {
+      break;
+    }
+  }
+
   const valToPy = val => pad.top + plotH - (val / yMax) * plotH;
 
   // Grid & X-axis ticks
   ctx.strokeStyle = "#e6ebf1";
   ctx.lineWidth = 1;
-  ctx.font = "11px sans-serif";
+  ctx.font = isCompact ? "10px sans-serif" : "11px sans-serif";
   ctx.fillStyle = "#57606a";
   ctx.textAlign = "center";
 
   const span = xMax - xMin;
-  const rawStep = span / 10;
+  const maxTicks = isCompact ? 7 : 11;
+  const rawStep = span / maxTicks;
   const mag = Math.pow(10, Math.floor(Math.log10(rawStep)));
-  const step = [1, 2, 5, 10].map(m => m * mag).find(s => span / s <= 12) || rawStep;
+  const step = [1, 2, 5, 10].map(m => m * mag).find(s => span / s <= maxTicks) || rawStep;
   const firstTick = Math.ceil(xMin / step) * step;
 
   for (let t = firstTick; t <= xMax; t += step) {
@@ -771,7 +1656,7 @@ function renderSpectrum() {
     ctx.moveTo(px, pad.top);
     ctx.lineTo(px, pad.top + plotH);
     ctx.stroke();
-    ctx.fillText(t.toFixed(step < 0.5 ? 2 : 1), px, pad.top + plotH + 16);
+    ctx.fillText(t.toFixed(step < 0.5 ? 2 : 1), px, pad.top + plotH + 15);
   }
 
   // Residual solvent overlay
@@ -781,19 +1666,17 @@ function renderSpectrum() {
       const sShift = isH ? res[0] : res[1];
       const sMult = isH ? "s" : (res[2] || "s");
       if (sShift !== null) {
-        const pat = multipletPattern(sMult);
-        const totS = pat.reduce((a, b) => a + b, 0);
-        const jS = isH ? jPpm : 0.02;
+        const solvLines = synthesizeMultiplet(sMult, isH ? 7.0 : (0.02 * freqMHz), 0, freqMHz);
         ctx.save();
         ctx.strokeStyle = "#8c959f";
         ctx.setLineDash([4, 3]);
         ctx.beginPath();
         for (let i = 0; i < N; i++) {
           let yS = 0;
-          pat.forEach((w, idx) => {
-            const pos = sShift + (idx - (pat.length - 1) / 2) * jS;
+          solvLines.forEach(line => {
+            const pos = sShift + line.offsetPpm;
             const dx = xs[i] - pos;
-            yS += 0.35 * (w / totS) * (gamma * gamma) / (dx * dx + gamma * gamma);
+            yS += 0.35 * line.weight * (gamma * gamma) / (dx * dx + gamma * gamma);
           });
           const px = pad.left + (i / (N - 1)) * plotW;
           const py = valToPy(yS);
@@ -805,7 +1688,6 @@ function renderSpectrum() {
     }
   }
 
-  // Helper to draw spectrum trace
   function drawTrace(arr, strokeCol, fillCol, lw) {
     ctx.beginPath();
     ctx.moveTo(pad.left, valToPy(0));
@@ -833,7 +1715,6 @@ function renderSpectrum() {
     drawTrace(yMatch, "#cf222e", "rgba(207, 34, 46, 0.24)", 1.7);
   }
 
-  // Axes border & labels
   ctx.strokeStyle = "#8c959f";
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -843,41 +1724,13 @@ function renderSpectrum() {
   ctx.stroke();
 
   ctx.fillStyle = "#1f2328";
-  ctx.font = "bold 12px sans-serif";
+  ctx.font = "bold 11px sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText(`Chemical Shift, δ (${toSup(specState.nucleus)}, ppm)`, pad.left + plotW / 2, H - 8);
+  ctx.fillText(`δ (${toSup(specState.nucleus)}, ppm)`, pad.left + plotW / 2, H - 6);
 
-  // Chemical annotations with collision staggering
+  // Draw collision-free chemical annotations
   specState.peakHitboxes = [];
-  let lastPx = null;
-  let tier = 0;
-
-  peaks.forEach(p => {
-    if (p.center < xMin || p.center > xMax) return;
-    const px = ppmToPx(p.center);
-    const idx = Math.min(N - 1, Math.max(0, Math.round(((xMax - p.center) / (xMax - xMin)) * (N - 1))));
-    const peakPy = valToPy(yOther[idx] + yMatch[idx]);
-
-    if (lastPx !== null && Math.abs(px - lastPx) < 95) {
-      tier = (tier + 1) % 3;
-    } else {
-      tier = 0;
-    }
-    lastPx = px;
-
-    const multStr = isH ? (p.mult && p.mult !== "-" ? `${p.mult}, ${p.integral}H` : `${p.integral}H`) : "";
-    const line1 = isH
-      ? (p.dispGroup ? `${p.dispGroup} (${multStr})` : `(${multStr})`)
-      : (p.dispGroup || "C");
-    const line2 = `${p.center.toFixed(2)} ppm`;
-
-    ctx.font = p.isMatch ? "bold 11px sans-serif" : "11px sans-serif";
-    const boxW = Math.max(ctx.measureText(line1).width, ctx.measureText(line2).width) + 12;
-    const boxH = 30;
-    const boxY = Math.max(pad.top + 4, peakPy - 38 - tier * 34);
-    const boxX = Math.min(pad.left + plotW - boxW, Math.max(pad.left, px - boxW / 2));
-
-    // Stem
+  labelLayouts.forEach(({ p, px, peakPy, boxX, boxY, boxW, boxH, line1, line2 }) => {
     ctx.strokeStyle = p.isMatch ? "#cf222e" : "#1f4e78";
     ctx.lineWidth = 0.9;
     ctx.beginPath();
@@ -885,24 +1738,27 @@ function renderSpectrum() {
     ctx.lineTo(px, boxY + boxH);
     ctx.stroke();
 
-    // Callout box
     ctx.fillStyle = p.isMatch ? "#ffebe9" : "#eef6fc";
     ctx.strokeStyle = p.isMatch ? "#cf222e" : "#1f4e78";
     ctx.lineWidth = p.isMatch ? 1.3 : 0.8;
     ctx.beginPath();
-    ctx.roundRect(boxX, boxY, boxW, boxH, 4);
+    if (ctx.roundRect) {
+      ctx.roundRect(boxX, boxY, boxW, boxH, 4);
+    } else {
+      ctx.rect(boxX, boxY, boxW, boxH);
+    }
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = p.isMatch ? "#a40e26" : "#0a3069";
+    ctx.font = p.isMatch ? "bold 10.5px sans-serif" : "10.5px sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText(line1, boxX + boxW / 2, boxY + 12);
-    ctx.fillText(line2, boxX + boxW / 2, boxY + 24);
+    ctx.fillText(line1, boxX + boxW / 2, boxY + 11);
+    ctx.fillText(line2, boxX + boxW / 2, boxY + 23);
 
     specState.peakHitboxes.push({ px, peak: p });
   });
 
-  // Left-drag region selection overlay
   if (specState.dragMode === "zoom") {
     const x0 = Math.min(specState.dragStartX, specState.dragCurX);
     const w = Math.abs(specState.dragCurX - specState.dragStartX);
@@ -914,26 +1770,88 @@ function renderSpectrum() {
   }
 }
 
-// Canvas Mouse Interactions
+// ------------------------------------------------------------------
+// Unified Pointer Events (Mouse + Touch Pinch-to-Zoom & 1-Finger Pan)
+// ------------------------------------------------------------------
 const nmrCanvas = document.getElementById("nmrCanvas");
+const activePointers = new Map();
+let prevPinchDist = -1;
+let lastTapTime = 0;
+
 nmrCanvas.addEventListener("contextmenu", e => e.preventDefault());
 
-nmrCanvas.addEventListener("mousedown", e => {
+function getPadAndPlotW(rect) {
+  const isCompact = rect.width < 520;
+  const padLeft = isCompact ? 16 : 44;
+  const padRight = isCompact ? 12 : 24;
+  return { padLeft, padRight, plotW: rect.width - padLeft - padRight };
+}
+
+nmrCanvas.addEventListener("pointerdown", e => {
+  nmrCanvas.setPointerCapture(e.pointerId);
+  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
   const rect = nmrCanvas.getBoundingClientRect();
   const x = e.clientX - rect.left;
+
+  // Double-tap reset on touch screens
+  if (e.pointerType === "touch" && activePointers.size === 1) {
+    const now = Date.now();
+    if (now - lastTapTime < 300) {
+      resetSpectrumZoom();
+      lastTapTime = 0;
+      return;
+    }
+    lastTapTime = now;
+  }
+
+  if (activePointers.size === 2) {
+    // Switch to 2-finger pinch zoom
+    specState.dragMode = null;
+    const pts = [...activePointers.values()];
+    prevPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    return;
+  }
+
   specState.dragStartX = x;
   specState.dragCurX = x;
-  specState.dragMode = (e.button === 2) ? "pan" : (e.button === 0 ? "zoom" : null);
+
+  if (e.pointerType === "touch") {
+    // 1-finger touch pans smoothly on mobile
+    specState.dragMode = "pan";
+  } else {
+    // Desktop mouse: Left-drag selects zoom region, Right-drag pans
+    specState.dragMode = (e.button === 2) ? "pan" : (e.button === 0 ? "zoom" : null);
+  }
 });
 
-nmrCanvas.addEventListener("mousemove", e => {
+nmrCanvas.addEventListener("pointermove", e => {
+  if (activePointers.has(e.pointerId)) {
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  }
+
   const rect = nmrCanvas.getBoundingClientRect();
+  const { padLeft, plotW } = getPadAndPlotW(rect);
   const x = e.clientX - rect.left;
-  const padLeft = 48, padRight = 24;
-  const plotW = rect.width - padLeft - padRight;
   const ppm = specState.xMax - ((x - padLeft) / plotW) * (specState.xMax - specState.xMin);
   const freq = Number(document.getElementById("freqInput").value) || 400;
   const hz = ppm * (specState.nucleus === "1H" ? freq : freq * 0.25145);
+
+  // 2-finger pinch zoom centered at midpoint between fingers
+  if (activePointers.size === 2) {
+    const pts = [...activePointers.values()];
+    const curDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    if (prevPinchDist > 0 && curDist > 0) {
+      const midX = ((pts[0].x + pts[1].x) / 2) - rect.left;
+      const midPpm = specState.xMax - ((midX - padLeft) / plotW) * (specState.xMax - specState.xMin);
+      const scale = prevPinchDist / curDist;
+      specState.xMax = midPpm + (specState.xMax - midPpm) * scale;
+      specState.xMin = midPpm + (specState.xMin - midPpm) * scale;
+      renderSpectrum();
+    }
+    prevPinchDist = curDist;
+    return;
+  }
 
   if (specState.dragMode === "zoom") {
     specState.dragCurX = Math.min(padLeft + plotW, Math.max(padLeft, x));
@@ -953,11 +1871,11 @@ nmrCanvas.addEventListener("mousemove", e => {
 
   let extra = "";
   for (const hb of specState.peakHitboxes) {
-    if (Math.abs(x - hb.px) < 10) {
+    if (Math.abs(x - hb.px) < 14) {
       const p = hb.peak;
       extra = specState.nucleus === "1H"
-        ? ` | Signal: ${p.dispGroup} (${p.mult}, ${p.integral}H) @ ${p.center.toFixed(2)} ppm`
-        : ` | Signal: ${p.dispGroup} @ ${p.center.toFixed(2)} ppm`;
+        ? ` | ${p.dispGroup} (${p.mult}, ${p.integral}H) @ ${p.center.toFixed(2)}`
+        : ` | ${p.dispGroup} @ ${p.center.toFixed(2)}`;
       break;
     }
   }
@@ -965,11 +1883,10 @@ nmrCanvas.addEventListener("mousemove", e => {
     `Cursor: ${ppm.toFixed(2)} ppm (${hz.toFixed(1)} Hz)${extra}`;
 });
 
-window.addEventListener("mouseup", () => {
-  if (specState.dragMode === "zoom") {
+function handlePointerEnd(e) {
+  if (specState.dragMode === "zoom" && activePointers.size <= 1) {
     const rect = nmrCanvas.getBoundingClientRect();
-    const padLeft = 48, padRight = 24;
-    const plotW = rect.width - padLeft - padRight;
+    const { padLeft, plotW } = getPadAndPlotW(rect);
     if (Math.abs(specState.dragCurX - specState.dragStartX) > 6) {
       const p1 = specState.xMax - ((specState.dragStartX - padLeft) / plotW) * (specState.xMax - specState.xMin);
       const p2 = specState.xMax - ((specState.dragCurX - padLeft) / plotW) * (specState.xMax - specState.xMin);
@@ -977,16 +1894,20 @@ window.addEventListener("mouseup", () => {
       specState.xMin = Math.min(p1, p2);
     }
   }
-  specState.dragMode = null;
+  activePointers.delete(e.pointerId);
+  if (activePointers.size < 2) prevPinchDist = -1;
+  if (activePointers.size === 0) specState.dragMode = null;
   renderSpectrum();
-});
+}
+
+nmrCanvas.addEventListener("pointerup", handlePointerEnd);
+nmrCanvas.addEventListener("pointercancel", handlePointerEnd);
 
 nmrCanvas.addEventListener("wheel", e => {
   e.preventDefault();
   const rect = nmrCanvas.getBoundingClientRect();
+  const { padLeft, plotW } = getPadAndPlotW(rect);
   const x = e.clientX - rect.left;
-  const padLeft = 48, padRight = 24;
-  const plotW = rect.width - padLeft - padRight;
   const cursorPpm = specState.xMax - ((x - padLeft) / plotW) * (specState.xMax - specState.xMin);
   const scale = e.deltaY < 0 ? 0.8 : 1.25;
   specState.xMax = cursorPpm + (specState.xMax - cursorPpm) * scale;
@@ -995,6 +1916,20 @@ nmrCanvas.addEventListener("wheel", e => {
 }, { passive: false });
 
 nmrCanvas.addEventListener("dblclick", resetSpectrumZoom);
+
+window.addEventListener("resize", () => {
+  if (document.getElementById("detailModal").classList.contains("open")) {
+    renderSpectrum();
+  }
+});
+
+function zoomByFactor(factor) {
+  const center = (specState.xMin + specState.xMax) / 2;
+  const halfSpan = ((specState.xMax - specState.xMin) / 2) * factor;
+  specState.xMin = center - halfSpan;
+  specState.xMax = center + halfSpan;
+  renderSpectrum();
+}
 
 function resetSpectrumZoom() {
   specState.xMin = specState.defaultXMin;
@@ -1015,16 +1950,26 @@ function openInfoModal(type) {
   if (type === "help") {
     title.textContent = "Help";
     body.innerHTML = `
+      <p><b>Single Shift Search:</b></p>
       <ol>
         <li>Select the nucleus (<sup>1</sup>H or <sup>13</sup>C) and deuterated solvent.</li>
-        <li>Enter the target chemical shift in ppm (e.g., <code>1.55</code>) and press <b>Enter</b> or click <b>Search</b>.</li>
-        <li>Click any result row to view its 2D chemical structure, physical properties, and interactive simulated NMR spectrum.</li>
-      </ol>`;
+        <li>Enter the target chemical shift in ppm (e.g., <code>1.55</code>) and tap <b>Search</b>.</li>
+      </ol>
+      <p><b>Multi-Peak Deconvolution:</b></p>
+      <ol>
+        <li>Switch to the <b>Multi-Peak Deconvolution</b> tab.</li>
+        <li>Paste comma-, space-, or newline-separated unassigned peaks (e.g., <code>7.26, 3.72, 1.85, 1.26, 0.88</code>) and click <b>Deconvolve Spectrum</b> to rank candidate impurities by signal completeness (<i>m</i>/<i>M</i> signals matched).</li>
+      </ol>
+      <p><b>Interactive Spectrum:</b> Click any result or candidate row to view its 2D structure, physical properties, and simulated NMR spectrum with matched resonances highlighted in red.</p>`;
   } else {
     title.textContent = "About";
     body.innerHTML = `
-      <p><b>NMR Chemical Shift Impurity Finder (Web Edition)</b><br>Developed by bsarmez@ttk</p>
-      <p>Based on:<br>Fulmer, G. R.; Miller, A. J. M.; Sherden, N. H.; Gottlieb, H. E.; Nudelman, A.; Stoltz, B. M.; Bercaw, J. E.; Goldberg, K. I. <i>Organometallics</i> <b>2010</b>, <i>29</i> (9), 2176–2179.</p>`;
+      <p><b>NMR Chemical Shift Impurity Finder (Web &amp; Mobile Edition)</b><br>Developed by bsarmez@ttk</p>
+      <p><b>Data Sources:</b></p>
+      <ul>
+        <li>${CITATIONS.fulmer2010.acs}</li>
+        <li>${CITATIONS.babij2016.acs}</li>
+      </ul>`;
   }
   document.getElementById("infoModal").classList.add("open");
 }
