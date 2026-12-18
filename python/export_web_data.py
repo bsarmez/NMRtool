@@ -1,5 +1,6 @@
 import base64
 import json
+import shutil
 import sqlite3
 from pathlib import Path
 
@@ -19,6 +20,20 @@ def find_file(filename: str) -> Path:
     if matches:
         return matches[0]
     raise FileNotFoundError(f"Could not find {filename} under {BASE_DIR}")
+
+
+def find_stylesheet(template_html: Path, output_html: Path, filename: str = "styles.css") -> Path | None:
+    candidates = [
+        template_html.parent / filename,
+        BASE_DIR / filename,
+        BASE_DIR / "data" / filename,
+        Path(__file__).resolve().parent / filename,
+        output_html.parent / filename,
+    ]
+    for path in candidates:
+        if path.exists():
+            return path
+    return None
 
 
 def export_sqlite_to_web(db_path: Path, template_html: Path, output_html: Path) -> None:
@@ -91,9 +106,20 @@ def export_sqlite_to_web(db_path: Path, template_html: Path, output_html: Path) 
     output_html.parent.mkdir(parents=True, exist_ok=True)
     output_html.write_text(html.replace(placeholder, payload), encoding="utf-8")
 
+    css_src = find_stylesheet(template_html, output_html, "styles.css")
+    css_dst = output_html.parent / "styles.css"
+    css_status = "WARNING: styles.css not found (make sure it sits next to nmr_template.html or in docs/)"
+    if css_src is not None:
+        if css_src.resolve() != css_dst.resolve():
+            shutil.copy2(css_src, css_dst)
+            css_status = f"Stylesheet copied: {css_src} -> {css_dst}"
+        else:
+            css_status = f"Stylesheet in place: {css_dst}"
+
     print(f"Database read:   {db_path}")
     print(f"Template used:   {template_html}")
     print(f"HTML written to: {output_html}")
+    print(css_status)
     print(f"Exported shifts by source: {source_counts}")
 
 
