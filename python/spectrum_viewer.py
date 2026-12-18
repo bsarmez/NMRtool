@@ -11,12 +11,19 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QSpinBox,
-    QPushButton, QCheckBox, QFrame, QFileDialog
+    QPushButton, QCheckBox, QFrame, QFileDialog, QMessageBox
 )
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 
 from chem_utils import CITATIONS, resolve_citation, parse_shift_bounds
+from theme import (
+    ThemeManager,
+    apply_windows_titlebar_theme,
+    get_theme_manager,
+    prepare_structure_pixmap,
+    to_mpl_color,
+)
 
 
 # Common deuterated NMR solvent residual shifts (1H ppm, 13C ppm, 13C multiplicity)
@@ -37,6 +44,8 @@ RESIDUAL_SOLVENTS = {
 
 
 class NMRSpectrumDialog(QDialog):
+    """Interactive simulated 1D NMR spectrum dialog with live light/dark theming."""
+
     def __init__(
         self,
         impurity_name: str,
@@ -48,8 +57,13 @@ class NMRSpectrumDialog(QDialog):
         formula: str = "",
         cas_number: str = "",
         parent=None,
+        theme_manager: ThemeManager | None = None,
     ):
         super().__init__(parent)
+        self.theme_manager = theme_manager or get_theme_manager()
+        self._palette = self.theme_manager.palette
+        self._img_lbl: QLabel | None = None
+
         self.impurity_name = impurity_name
         self.solvent = solvent
         self.nucleus = nucleus
@@ -82,7 +96,9 @@ class NMRSpectrumDialog(QDialog):
         self.freq_spin.setRange(60, 1200)
         self.freq_spin.setValue(400)
         self.freq_spin.setSingleStep(100)
-        self.freq_spin.setToolTip("Adjust spectrometer field strength (affects multiplet J-splitting in ppm)")
+        self.freq_spin.setToolTip(
+            "Adjust spectrometer field strength (affects multiplet J-splitting in ppm)"
+        )
         self.freq_spin.valueChanged.connect(self.plot_spectrum)
         ctrl_layout.addWidget(self.freq_spin)
 
@@ -115,37 +131,32 @@ class NMRSpectrumDialog(QDialog):
         content_layout = QHBoxLayout()
         content_layout.setSpacing(10)
 
-        self.figure = Figure(figsize=(8.2, 4.6), dpi=100, facecolor="#ffffff")
+        self.figure = Figure(figsize=(8.2, 4.6), dpi=100, facecolor=self._palette["canvas-bg"])
         self.canvas = FigureCanvas(self.figure)
+        self.canvas.setStyleSheet(f"background-color: {self._palette['canvas-bg']};")
         self.canvas.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         content_layout.addWidget(self.canvas, stretch=1)
 
         if self.structure_pixmap is not None and not self.structure_pixmap.isNull():
             struct_card = QFrame()
+            struct_card.setObjectName("structCard")
             struct_card.setFixedWidth(235)
-            struct_card.setStyleSheet(
-                "QFrame { background-color: #fafafa; border: 1px solid #d0d7de; border-radius: 6px; }"
-            )
             card_layout = QVBoxLayout(struct_card)
             card_layout.setContentsMargins(10, 10, 10, 10)
             card_layout.setSpacing(6)
 
             hdr = QLabel("<b>Chemical Structure</b>")
+            hdr.setObjectName("structHeader")
             hdr.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            hdr.setStyleSheet("border: none; font-size: 12px; color: #24292f;")
             card_layout.addWidget(hdr)
 
-            img_lbl = QLabel()
-            img_lbl.setFixedSize(210, 210)
-            img_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            img_lbl.setStyleSheet("background-color: #ffffff; border: 1px solid #e1e4e8; border-radius: 4px;")
-            scaled = self.structure_pixmap.scaled(
-                200, 200,
-                Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.SmoothTransformation,
-            )
-            img_lbl.setPixmap(scaled)
-            card_layout.addWidget(img_lbl)
+            self._img_lbl = QLabel()
+            self._img_lbl.setObjectName("structImage")
+            self._img_lbl.setFixedSize(210, 210)
+            self._img_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            # Always render from the raw, un-inverted pixmap so dark mode never double-inverts
+            self._update_structure_pixmap()
+            card_layout.addWidget(self._img_lbl)
 
             sub_formula = self._to_subscript(self.formula) if self.formula else ""
             meta_lines = [f"<b>{self.impurity_name}</b>"]
@@ -156,9 +167,9 @@ class NMRSpectrumDialog(QDialog):
             meta_lines.append(f"Solvent: {disp_solv}")
 
             meta_lbl = QLabel("<br>".join(meta_lines))
+            meta_lbl.setObjectName("structMeta")
             meta_lbl.setWordWrap(True)
             meta_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            meta_lbl.setStyleSheet("border: none; font-size: 11px; color: #424a53;")
             card_layout.addWidget(meta_lbl)
             card_layout.addStretch()
 
@@ -168,16 +179,16 @@ class NMRSpectrumDialog(QDialog):
 
         # --- INTERACTIVE STATUS READOUT BAR ---
         status_frame = QFrame()
-        status_frame.setStyleSheet("background-color: #f4f6f9; border: 1px solid #d0d7de; border-radius: 4px;")
+        status_frame.setObjectName("statusStrip")
         status_layout = QHBoxLayout(status_frame)
         status_layout.setContentsMargins(8, 4, 8, 4)
 
         self.lbl_cursor = QLabel("Cursor: — ppm")
-        self.lbl_cursor.setStyleSheet("font-family: Consolas, monospace; font-size: 11px; color: #24292f;")
+        self.lbl_cursor.setObjectName("cursorReadout")
         self.lbl_hint = QLabel(
             "Left-drag: Zoom region  |  Scroll: Zoom cursor  |  Right-drag: Pan  |  Double-click: Reset"
         )
-        self.lbl_hint.setStyleSheet("font-size: 11px; color: #57606a;")
+        self.lbl_hint.setObjectName("gestureHint")
 
         status_layout.addWidget(self.lbl_cursor)
         status_layout.addStretch()
@@ -194,9 +205,9 @@ class NMRSpectrumDialog(QDialog):
 
         header_word = "References:" if len(unique_refs) > 1 else "Reference:"
         self.citation_label = QLabel(f"<b>{header_word}</b> " + "<br>".join(unique_refs))
+        self.citation_label.setObjectName("citationStrip")
         self.citation_label.setWordWrap(True)
         self.citation_label.setOpenExternalLinks(True)
-        self.citation_label.setStyleSheet("color: #57606a; font-size: 11px;")
         outer_layout.addWidget(self.citation_label)
 
         # --- BOTTOM CLOSE BUTTON ---
@@ -204,13 +215,73 @@ class NMRSpectrumDialog(QDialog):
         btn_close.clicked.connect(self.accept)
         outer_layout.addWidget(btn_close)
 
-        # Connect interactive canvas events
+        # Connect interactive Matplotlib canvas events
         self.canvas.mpl_connect("scroll_event", self._on_scroll)
         self.canvas.mpl_connect("motion_notify_event", self._on_mouse_move)
         self.canvas.mpl_connect("button_press_event", self._on_button_press)
         self.canvas.mpl_connect("button_release_event", self._on_button_release)
 
         self.plot_spectrum()
+        self.theme_manager.theme_changed.connect(self._on_theme_changed)
+
+    # ------------------------------------------------------------------
+    # Theme Lifecycle & Structure Pixmap Adaptation
+    # ------------------------------------------------------------------
+    def showEvent(self, event) -> None:
+        """Apply native Windows dark/light titlebar styling once the dialog HWND exists."""
+        super().showEvent(event)
+        apply_windows_titlebar_theme(self, self.theme_manager.is_dark)
+
+    def done(self, result: int) -> None:
+        """Disconnect theme listener safely whether closed via Accept, Reject, Esc, or X."""
+        try:
+            self.theme_manager.theme_changed.disconnect(self._on_theme_changed)
+        except (TypeError, RuntimeError):
+            pass
+        super().done(result)
+
+    def _update_structure_pixmap(self) -> None:
+        """Scale the raw structure image and apply CSS-matched dark-mode inversion/blend."""
+        if self._img_lbl is None or self.structure_pixmap is None or self.structure_pixmap.isNull():
+            return
+        scaled = self.structure_pixmap.scaled(
+            200, 200,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+        themed = prepare_structure_pixmap(scaled, self._palette, self.theme_manager.is_dark)
+        self._img_lbl.setPixmap(themed)
+
+    def _on_theme_changed(self, mode: str, palette: dict[str, str]) -> None:
+        """Re-theme the plot and structure card live while preserving any active zoom window."""
+        self._palette = palette
+        prev_xlim = None
+        prev_ylim = None
+        if self.figure.axes:
+            ax = self.figure.axes[0]
+            prev_xlim = ax.get_xlim()
+            prev_ylim = ax.get_ylim()
+
+        # Detect whether the user zoomed or panned away from the default full window
+        is_zoomed = (
+            prev_xlim is not None
+            and self._default_xlim is not None
+            and (
+                abs(prev_xlim[0] - self._default_xlim[0]) > 1e-6
+                or abs(prev_xlim[1] - self._default_xlim[1]) > 1e-6
+            )
+        )
+
+        self._update_structure_pixmap()
+        self.plot_spectrum()
+
+        if is_zoomed and self.figure.axes:
+            ax = self.figure.axes[0]
+            ax.set_xlim(prev_xlim)
+            ax.set_ylim(prev_ylim)
+            self.canvas.draw_idle()
+
+        apply_windows_titlebar_theme(self, mode == "dark")
 
     # ------------------------------------------------------------------
     # Chemical Formatting & Multiplet Helpers
@@ -338,12 +409,17 @@ class NMRSpectrumDialog(QDialog):
     # ------------------------------------------------------------------
     # Spectrum Synthesis & Plotting
     # ------------------------------------------------------------------
-    def plot_spectrum(self):
+    def plot_spectrum(self) -> None:
+        """Synthesize Lorentzian peaks, place non-overlapping labels, and render with theme tokens."""
+        p = self._palette
         self.figure.clear()
+        self.figure.set_facecolor(p["canvas-bg"])
+        self.canvas.setStyleSheet(f"background-color: {p['canvas-bg']};")
         self._peak_artists.clear()
         self._zoom_span = None
+
         ax = self.figure.add_subplot(111)
-        ax.set_facecolor("#fcfdff")
+        ax.set_facecolor(p["canvas-plot-bg"])
 
         is_proton = (self.nucleus == "1H")
         x_min, x_max = (-0.5, 11.5) if is_proton else (-5.0, 215.0)
@@ -378,7 +454,7 @@ class NMRSpectrumDialog(QDialog):
             is_match = self._is_matched_peak(center, is_proton)
             valid_peaks.append((center, disp_group, mult, integral, lines, is_broad, is_match))
 
-        if self.target_shift is not None and any(p[6] for p in valid_peaks):
+        if self.target_shift is not None and any(pk[6] for pk in valid_peaks):
             closest_idx = min(
                 range(len(valid_peaks)),
                 key=lambda i: abs(valid_peaks[i][0] - self.target_shift),
@@ -388,7 +464,7 @@ class NMRSpectrumDialog(QDialog):
                 for i, (c, dg, m, integ, lns, br, _) in enumerate(valid_peaks)
             ]
 
-        valid_peaks.sort(key=lambda p: p[0], reverse=True)
+        valid_peaks.sort(key=lambda pk: pk[0], reverse=True)
 
         x = np.linspace(x_min, x_max, 16000)
         y_other = np.zeros_like(x)
@@ -417,27 +493,33 @@ class NMRSpectrumDialog(QDialog):
                     for offset_ppm, weight in solv_lines:
                         pos = solv_shift + offset_ppm
                         y_solv += 0.35 * weight * (gamma ** 2) / ((x - pos) ** 2 + gamma ** 2)
+                    solv_color = to_mpl_color(p["canvas-solvent"])
                     ax.plot(
                         x, y_solv,
-                        color="#8c959f", linestyle=":", linewidth=1.1,
+                        color=solv_color, linestyle=":", linewidth=1.1,
                         label=f"Residual {self._to_subscript(self.solvent)}",
                     )
-                    ax.fill_between(x, y_solv, color="#8c959f", alpha=0.10)
+                    ax.fill_between(x, y_solv, color=solv_color, alpha=0.10)
 
         has_match = bool(np.max(y_match) > 0)
 
-        ax.plot(x, y_other, color="#1f4e78", linewidth=1.2, label="Impurity signals")
-        ax.fill_between(x, y_other, color="#1f4e78", alpha=0.14)
+        trace_color = to_mpl_color(p["canvas-trace"])
+        trace_fill = to_mpl_color(p["canvas-trace-fill"])
+        match_color = to_mpl_color(p["canvas-match"])
+        match_fill = to_mpl_color(p["canvas-match-fill"])
+
+        ax.plot(x, y_other, color=trace_color, linewidth=1.2, label="Impurity signals")
+        ax.fill_between(x, y_other, color=trace_fill)
 
         if has_match:
             ax.plot(
                 x,
                 y_match,
-                color="#cf222e",
+                color=match_color,
                 linewidth=1.6,
                 label=f"Matched signal (~{self.target_shift:.2f} ppm)",
             )
-            ax.fill_between(x, y_match, color="#cf222e", alpha=0.25)
+            ax.fill_between(x, y_match, color=match_fill)
 
         y_total = y_other + y_match
         y_top = float(np.max(y_total)) if np.max(y_total) > 0 else 1.0
@@ -455,7 +537,7 @@ class NMRSpectrumDialog(QDialog):
             enriched_peaks.append((center, disp_group, mult, integral, peak_h, is_match))
 
         # Place tallest peaks first so dominant singlets claim prime positions
-        enriched_peaks.sort(key=lambda p: p[4], reverse=True)
+        enriched_peaks.sort(key=lambda pk: pk[4], reverse=True)
 
         placed_boxes: list[tuple[float, float, float, float]] = []
         ppm_span = max(abs(x_max - x_min), 1e-6)
@@ -499,9 +581,15 @@ class NMRSpectrumDialog(QDialog):
             if box_y1 > max_box_top:
                 max_box_top = box_y1
 
-            box_edge = "#cf222e" if is_match else "#1f4e78"
-            box_face = "#ffebe9" if is_match else "#eef6fc"
-            txt_color = "#a40e26" if is_match else "#0a3069"
+            box_edge = to_mpl_color(
+                p["canvas-match-label-border"] if is_match else p["canvas-label-border"]
+            )
+            box_face = to_mpl_color(
+                p["canvas-match-label-bg"] if is_match else p["canvas-label-bg"]
+            )
+            txt_color = to_mpl_color(
+                p["canvas-match-label-text"] if is_match else p["canvas-label-text"]
+            )
 
             ann = ax.annotate(
                 label_text,
@@ -533,7 +621,7 @@ class NMRSpectrumDialog(QDialog):
             ax.plot(
                 [center, center],
                 [-0.025 * y_top, 0.0],
-                color="#cf222e" if is_match else "#1f4e78",
+                color=match_color if is_match else trace_color,
                 linewidth=1.2,
             )
 
@@ -542,22 +630,44 @@ class NMRSpectrumDialog(QDialog):
 
         disp_nuc = self._to_superscript(self.nucleus)
         disp_solv = self._to_subscript(self.solvent)
-        ax.set_xlabel(f"Chemical Shift, δ ({disp_nuc}, ppm)", fontweight="bold", fontsize=10)
-        ax.set_ylabel("Relative Intensity", fontsize=9)
+        axis_title_color = to_mpl_color(p["canvas-axis-title"])
+        axis_color = to_mpl_color(p["canvas-axis"])
+        tick_color = to_mpl_color(p["canvas-tick"])
+
+        ax.set_xlabel(
+            f"Chemical Shift, δ ({disp_nuc}, ppm)",
+            fontweight="bold",
+            fontsize=10,
+            color=axis_title_color,
+        )
+        ax.set_ylabel("Relative Intensity", fontsize=9, color=axis_title_color)
         ax.set_title(
             f"{self.impurity_name} — Simulated {disp_nuc} NMR in {disp_solv}",
             fontweight="bold",
             fontsize=11,
             pad=10,
+            color=axis_title_color,
         )
 
         ax.spines["top"].set_visible(False)
         ax.spines["right"].set_visible(False)
-        ax.grid(axis="x", linestyle="--", alpha=0.35)
+        ax.spines["left"].set_color(axis_color)
+        ax.spines["bottom"].set_color(axis_color)
         ax.minorticks_on()
+        ax.tick_params(axis="both", which="both", colors=tick_color)
+        ax.grid(axis="x", linestyle="--", color=to_mpl_color(p["canvas-grid"]), alpha=0.9)
 
         if has_match or self.chk_solvent.isChecked():
-            ax.legend(loc="upper left", frameon=True, fontsize=8, facecolor="#ffffff", framealpha=0.9)
+            leg = ax.legend(
+                loc="upper left",
+                frameon=True,
+                fontsize=8,
+                facecolor=to_mpl_color(p["surface"]),
+                edgecolor=to_mpl_color(p["border-canvas"]),
+                framealpha=0.92,
+            )
+            for leg_txt in leg.get_texts():
+                leg_txt.set_color(to_mpl_color(p["text"]))
 
         self._default_xlim = ax.get_xlim()
         self._default_ylim = ax.get_ylim()
@@ -568,15 +678,21 @@ class NMRSpectrumDialog(QDialog):
     # ------------------------------------------------------------------
     # Interactive Mouse Handlers (Left-Drag Region Zoom, Scroll, Pan)
     # ------------------------------------------------------------------
-    def save_spectrum_image(self):
+    def save_spectrum_image(self) -> None:
+        """Save the active Matplotlib spectrum figure as PNG or SVG."""
         default_name = f"{self.impurity_name}_{self.nucleus}_{self.solvent}.png".replace(" ", "_")
         file_path, _ = QFileDialog.getSaveFileName(
             self, "Save Spectrum Image", default_name, "PNG Image (*.png);;SVG Vector (*.svg)"
         )
-        if file_path:
+        if not file_path:
+            return
+        try:
             self.figure.savefig(file_path, dpi=300, bbox_inches="tight")
+        except Exception as exc:
+            QMessageBox.warning(self, "Export Failed", f"Could not save image:\n{exc}")
 
-    def reset_zoom(self):
+    def reset_zoom(self) -> None:
+        """Restore the full initial ppm and intensity limits."""
         if not self.figure.axes or self._default_xlim is None:
             return
         ax = self.figure.axes[0]
@@ -584,7 +700,7 @@ class NMRSpectrumDialog(QDialog):
         ax.set_ylim(self._default_ylim)
         self.canvas.draw_idle()
 
-    def _on_scroll(self, event):
+    def _on_scroll(self, event) -> None:
         if event.inaxes is None or event.xdata is None:
             return
         ax = event.inaxes
@@ -597,7 +713,7 @@ class NMRSpectrumDialog(QDialog):
         ax.set_xlim(new_left, new_right)
         self.canvas.draw_idle()
 
-    def _on_button_press(self, event):
+    def _on_button_press(self, event) -> None:
         if event.inaxes is None or event.xdata is None:
             return
         if event.dblclick:
@@ -613,13 +729,18 @@ class NMRSpectrumDialog(QDialog):
             if self._zoom_span is not None:
                 self._zoom_span.remove()
             self._zoom_span = event.inaxes.axvspan(
-                event.xdata, event.xdata, color="#0969da", alpha=0.18, zorder=10
+                event.xdata,
+                event.xdata,
+                facecolor=to_mpl_color(self._palette["canvas-zoom-fill"]),
+                edgecolor=to_mpl_color(self._palette["canvas-zoom-border"]),
+                linewidth=1.0,
+                zorder=10,
             )
             self.canvas.draw_idle()
         elif event.button == 3:
             self._pan_start_x = event.xdata
 
-    def _on_button_release(self, event):
+    def _on_button_release(self, event) -> None:
         if event.button == 1 and self._zoom_start_x is not None:
             if self._zoom_span is not None:
                 self._zoom_span.remove()
@@ -640,21 +761,30 @@ class NMRSpectrumDialog(QDialog):
         elif event.button == 3:
             self._pan_start_x = None
 
-    def _on_mouse_move(self, event):
+    def _on_mouse_move(self, event) -> None:
         if event.inaxes is None or event.xdata is None:
             self.lbl_cursor.setText("Cursor: — ppm")
             return
 
         ax = event.inaxes
         ppm = event.xdata
-        freq_mhz = self.freq_spin.value() if self.nucleus == "1H" else (self.freq_spin.value() * 0.25145)
+        freq_mhz = (
+            self.freq_spin.value()
+            if self.nucleus == "1H"
+            else (self.freq_spin.value() * 0.25145)
+        )
         hz = ppm * freq_mhz
 
         if self._zoom_start_x is not None and event.button == 1:
             if self._zoom_span is not None:
                 self._zoom_span.remove()
             self._zoom_span = ax.axvspan(
-                self._zoom_start_x, ppm, color="#0969da", alpha=0.18, zorder=10
+                self._zoom_start_x,
+                ppm,
+                facecolor=to_mpl_color(self._palette["canvas-zoom-fill"]),
+                edgecolor=to_mpl_color(self._palette["canvas-zoom-border"]),
+                linewidth=1.0,
+                zorder=10,
             )
             lo, hi = min(self._zoom_start_x, ppm), max(self._zoom_start_x, ppm)
             self.lbl_cursor.setText(f"Zoom range: {hi:6.2f} → {lo:6.2f} ppm (Δ = {hi - lo:.2f} ppm)")
@@ -681,7 +811,9 @@ class NMRSpectrumDialog(QDialog):
                 needs_redraw = True
             if is_near:
                 if self.nucleus == "1H":
-                    hovered_desc = f"  |  Signal: {disp_group} ({mult}, {integral}H) @ {center:.2f} ppm"
+                    hovered_desc = (
+                        f"  |  Signal: {disp_group} ({mult}, {integral}H) @ {center:.2f} ppm"
+                    )
                 else:
                     hovered_desc = f"  |  Signal: {disp_group} @ {center:.2f} ppm"
 

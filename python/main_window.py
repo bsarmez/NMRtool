@@ -11,29 +11,41 @@ from chem_utils import (
 from database import NMRDatabase
 from property_dialog import PropertyDialog
 from features import register_all_features
+from theme import ThemeManager, apply_windows_titlebar_theme, get_theme_manager
 
 
 class NMRApp(QMainWindow):
-    def __init__(self, db: NMRDatabase):
+    """Primary desktop window hosting Single Shift Search and registered feature tabs."""
+
+    def __init__(self, db: NMRDatabase, theme_manager: ThemeManager | None = None):
         super().__init__()
         self.db = db
+        self.theme_manager = theme_manager or get_theme_manager()
         self.setWindowTitle("NMR Chemical Shift Impurity Finder")
         self.resize(920, 550)
 
         self.init_ui()
+        # Listen for live theme switches (including OS scheme changes when unpersisted)
+        self.theme_manager.theme_changed.connect(self._on_theme_changed)
         self.load_solvents()
         register_all_features(self)
 
-    def init_ui(self):
+    def init_ui(self) -> None:
+        """Build the utility bar, tab container, and primary Single Shift Search tab."""
         main_widget = QWidget()
         self.setCentralWidget(main_widget)
         root_layout = QVBoxLayout(main_widget)
         root_layout.setContentsMargins(8, 8, 8, 8)
         root_layout.setSpacing(6)
 
-        # Top utility bar (Help / About remain accessible across all feature tabs)
+        # Top utility bar (Theme toggle / Help / About remain accessible across all tabs)
         top_bar = QHBoxLayout()
         top_bar.addStretch()
+
+        self.theme_btn = QPushButton()
+        self.theme_btn.setObjectName("themeToggleBtn")
+        self.theme_btn.clicked.connect(self.theme_manager.toggle)
+        self._sync_theme_button(self.theme_manager.mode)
 
         self.help_btn = QPushButton("Help")
         self.help_btn.clicked.connect(self.help)
@@ -41,6 +53,7 @@ class NMRApp(QMainWindow):
         self.about_btn = QPushButton("About")
         self.about_btn.clicked.connect(self.about)
 
+        top_bar.addWidget(self.theme_btn)
         top_bar.addWidget(self.help_btn)
         top_bar.addWidget(self.about_btn)
         root_layout.addLayout(top_bar)
@@ -72,6 +85,7 @@ class NMRApp(QMainWindow):
         self.tolerance_input.returnPressed.connect(self.search_db)
 
         self.search_btn = QPushButton("Search")
+        self.search_btn.setObjectName("primaryBtn")
         self.search_btn.clicked.connect(self.search_db)
 
         control_layout.addWidget(QLabel("Nucleus:"))
@@ -87,7 +101,9 @@ class NMRApp(QMainWindow):
 
         self.table = QTableWidget()
         self.table.setColumnCount(5)
-        self.table.setHorizontalHeaderLabels(["Impurity", "Atom Group", "Multiplicity", "Shift (ppm)", "Source"])
+        self.table.setHorizontalHeaderLabels(
+            ["Impurity", "Atom Group", "Multiplicity", "Shift (ppm)", "Source"]
+        )
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -97,17 +113,52 @@ class NMRApp(QMainWindow):
         layout.addWidget(self.table)
 
         hint_label = QLabel(
-            "<i>Tip: Press Enter to search, or double-click any row to view its 2D structure, properties, and simulated NMR spectrum.</i>"
+            "<i>Tip: Press Enter to search, or double-click any row to view its 2D structure, "
+            "properties, and simulated NMR spectrum.</i>"
         )
         layout.addWidget(hint_label)
 
         self.tabs.addTab(single_tab, "Single Shift Search")
 
+    # ------------------------------------------------------------------
+    # Theme Lifecycle & Titlebar Sync
+    # ------------------------------------------------------------------
+    def showEvent(self, event) -> None:
+        """Apply native Windows dark/light titlebar styling once the window is shown."""
+        super().showEvent(event)
+        apply_windows_titlebar_theme(self, self.theme_manager.is_dark)
+
+    def closeEvent(self, event) -> None:
+        """Detach the theme signal cleanly on window close."""
+        try:
+            self.theme_manager.theme_changed.disconnect(self._on_theme_changed)
+        except (TypeError, RuntimeError):
+            pass
+        super().closeEvent(event)
+
+    def _sync_theme_button(self, mode: str) -> None:
+        """Update the header toggle button label and tooltip to reflect the target theme."""
+        if mode == "dark":
+            self.theme_btn.setText("Light Mode")
+            self.theme_btn.setToolTip("Switch to light mode")
+        else:
+            self.theme_btn.setText("Dark Mode")
+            self.theme_btn.setToolTip("Switch to dark mode")
+
+    def _on_theme_changed(self, mode: str, _palette: dict[str, str]) -> None:
+        """Keep the toggle button and native titlebar synchronized on theme switches."""
+        self._sync_theme_button(mode)
+        apply_windows_titlebar_theme(self, mode == "dark")
+
+    # ------------------------------------------------------------------
+    # Plugin Hook & Database Search Logic
+    # ------------------------------------------------------------------
     def add_feature_tab(self, widget: QWidget, title: str) -> int:
         """Public hook used by python/features/*.py plugins to register UI tabs."""
         return self.tabs.addTab(widget, title)
 
-    def _on_nucleus_changed(self):
+    def _on_nucleus_changed(self) -> None:
+        """Swap default tolerance automatically between 1H (±0.05) and 13C (±0.50)."""
         nucleus = self.nucleus_combo.currentData()
         cur_tol = self.tolerance_input.text().strip()
         if nucleus == "13C" and cur_tol == "0.05":
@@ -115,14 +166,16 @@ class NMRApp(QMainWindow):
         elif nucleus == "1H" and cur_tol == "0.50":
             self.tolerance_input.setText("0.05")
 
-    def load_solvents(self):
+    def load_solvents(self) -> None:
+        """Populate the solvent dropdown with subscript-formatted display labels."""
         try:
             for sol in self.db.get_solvents():
                 self.solvent_combo.addItem(to_subscript(sol), sol)
         except Exception as e:
             QMessageBox.critical(self, "Database Error", f"Failed to load solvents: {e}")
 
-    def search_db(self):
+    def search_db(self) -> None:
+        """Validate target shift and tolerance, query SQLite, and populate results."""
         nucleus = self.nucleus_combo.currentData()
         solvent = self.solvent_combo.currentData() or self.solvent_combo.currentText()
 
@@ -135,7 +188,11 @@ class NMRApp(QMainWindow):
             target_shift = float(shift_text)
             tolerance = float(tol_text)
         except ValueError:
-            QMessageBox.warning(self, "Invalid Input", "Please enter valid numeric values for shift and tolerance.")
+            QMessageBox.warning(
+                self,
+                "Invalid Input",
+                "Please enter valid numeric values for shift and tolerance.",
+            )
             return
 
         results = self.db.search_shifts(nucleus, solvent, target_shift, tolerance)
@@ -154,7 +211,8 @@ class NMRApp(QMainWindow):
             raw_source = row_data[5] if len(row_data) > 5 else None
             self.table.setItem(row_idx, 4, QTableWidgetItem(resolve_citation(raw_source)["short"]))
 
-    def open_properties(self, row=None, column=None):
+    def open_properties(self, row=None, column=None) -> None:
+        """Open PropertyDialog for the double-clicked or currently selected impurity row."""
         if isinstance(row, QModelIndex):
             row = row.row()
         elif row is None or isinstance(row, bool):
@@ -186,7 +244,11 @@ class NMRApp(QMainWindow):
         )
         dialog.exec()
 
-    def help(self):
+    # ------------------------------------------------------------------
+    # Info Dialogs
+    # ------------------------------------------------------------------
+    def help(self) -> None:
+        """Display usage instructions for single-shift search and deconvolution."""
         help_text = (
             "NMR Chemical Shift Impurity Finder Help:\n\n"
             "Single Shift Search:\n"
@@ -202,7 +264,8 @@ class NMRApp(QMainWindow):
         )
         QMessageBox.information(self, "Help", help_text)
 
-    def about(self):
+    def about(self) -> None:
+        """Display application metadata and ACS data-source citations."""
         about_text = (
             "NMR Chemical Shift Impurity Finder\n"
             "Version 1.4\n"

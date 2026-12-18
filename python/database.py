@@ -1,7 +1,8 @@
 import sqlite3
-from pathlib import Path
-from chem_utils import parse_shift_bounds
 import sys
+from pathlib import Path
+
+from chem_utils import parse_shift_bounds
 
 
 class NMRDatabase:
@@ -20,10 +21,20 @@ class NMRDatabase:
 
     def _connect(self) -> sqlite3.Connection:
         return sqlite3.connect(self.db_path)
-    
-    def _has_source_column(self, table: str = "shifts") -> bool:
-        cols = [r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")]
-        return "source" in cols
+
+    def _has_source_column(
+        self,
+        table: str = "shifts",
+        conn: sqlite3.Connection | None = None,
+    ) -> bool:
+        if table not in {"shifts", "properties"}:
+            raise ValueError(f"Unsupported table name: {table}")
+        if conn is not None:
+            cols = [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]
+            return "source" in cols
+        with self._connect() as tmp_conn:
+            cols = [r[1] for r in tmp_conn.execute(f"PRAGMA table_info({table})")]
+            return "source" in cols
 
     def get_solvents(self) -> list[str]:
         with self._connect() as conn:
@@ -35,12 +46,18 @@ class NMRDatabase:
         low = target_shift - tolerance
         high = target_shift + tolerance
 
-        query = """
-            SELECT impurity, atom_group, multiplicity, shift, cas_number
-            FROM shifts
-            WHERE nucleus = ? AND solvent = ? AND impurity IS NOT NULL
-        """
         with self._connect() as conn:
+            has_source = self._has_source_column("shifts", conn)
+            source_expr = (
+                "COALESCE(source, 'Fulmer et al., 2010')"
+                if has_source
+                else "'Fulmer et al., 2010'"
+            )
+            query = f"""
+                SELECT impurity, atom_group, multiplicity, shift, cas_number, {source_expr}
+                FROM shifts
+                WHERE nucleus = ? AND solvent = ? AND impurity IS NOT NULL
+            """
             cursor = conn.cursor()
             cursor.execute(query, (nucleus, solvent))
             rows = cursor.fetchall()
@@ -60,12 +77,18 @@ class NMRDatabase:
         return [item[1] for item in matched]
 
     def get_impurity_shifts(self, impurity_name: str, solvent: str, nucleus: str) -> list[tuple]:
-        query = """
-            SELECT atom_group, multiplicity, shift
-            FROM shifts
-            WHERE impurity = ? AND solvent = ? AND nucleus = ?
-        """
         with self._connect() as conn:
+            has_source = self._has_source_column("shifts", conn)
+            source_expr = (
+                "COALESCE(source, 'Fulmer et al., 2010')"
+                if has_source
+                else "'Fulmer et al., 2010'"
+            )
+            query = f"""
+                SELECT atom_group, multiplicity, shift, {source_expr}
+                FROM shifts
+                WHERE impurity = ? AND solvent = ? AND nucleus = ?
+            """
             cursor = conn.cursor()
             cursor.execute(query, (impurity_name, solvent, nucleus))
             return cursor.fetchall()
@@ -73,12 +96,18 @@ class NMRDatabase:
     def get_properties(self, cas_number: str | None) -> dict | None:
         if not cas_number:
             return None
-        query = """
-            SELECT formula, melting_point, boiling_point, density, flash_point, structure_image
-            FROM properties
-            WHERE cas_number = ?
-        """
         with self._connect() as conn:
+            has_source = self._has_source_column("properties", conn)
+            source_expr = (
+                "COALESCE(source, 'Fulmer et al., 2010')"
+                if has_source
+                else "'Fulmer et al., 2010'"
+            )
+            query = f"""
+                SELECT formula, melting_point, boiling_point, density, flash_point, structure_image, {source_expr}
+                FROM properties
+                WHERE cas_number = ?
+            """
             cursor = conn.cursor()
             cursor.execute(query, (cas_number,))
             row = cursor.fetchone()
@@ -91,4 +120,5 @@ class NMRDatabase:
                 "density": row[3],
                 "flash_point": row[4],
                 "image_blob": row[5],
+                "source": row[6],
             }
