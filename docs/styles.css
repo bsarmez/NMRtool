@@ -1,18 +1,29 @@
 /* ==========================================================================
-   NMR Chemical Shift Impurity Finder — Stylesheet
+   NMR Chemical Shift Impurity Finder — Stylesheet (Light & Dark Themes)
    ==========================================================================
-   Edit the design tokens inside :root to adjust colors, radii, shadows,
-   and typography globally.
+   Edit the design tokens inside :root (light) and [data-theme="dark"] (dark)
+   to adjust colors, radii, shadows, typography, and interactive NMR canvas
+   colors globally.
 
-   Note: Two color sets live outside this file:
-     - Mobile browser chrome color: <meta name="theme-color"> in nmr_template.html
-     - Interactive <canvas> drawing colors: inside renderSpectrum() in nmr_template.html
+   Note:
+     - Active theme is stored on <html data-theme="light|dark"> and persisted
+       in localStorage under "nmr-theme".
+     - On first visit (no saved preference), the OS prefers-color-scheme
+       setting is used automatically.
+     - 2D chemical structure PNGs in dark mode use invert(1) hue-rotate(180deg)
+       with mix-blend-mode: lighten so white backgrounds blend seamlessly.
+       To keep a soft light card behind structure images instead, override:
+         --struct-img-bg: #eef2f6;
+         --struct-img-filter: none;
+         --struct-img-blend: normal;
    ========================================================================== */
 
-/* 1. Design Tokens
+/* 1. Design Tokens — Light Theme (default)
    -------------------------------------------------------------------------- */
 :root {
-  /* Palette — Surfaces & Borders */
+  color-scheme: light;
+
+  /* Surfaces & Borders */
   --bg: #f6f8fa;
   --surface: #ffffff;
   --surface-subtle: #f9fbfd;
@@ -22,29 +33,69 @@
   --surface-pill: #f0f4f8;
   --surface-chip: #f8fafc;
   --surface-box: #fafafa;
+  --input-bg: #ffffff;
   --border: #d0d7de;
   --border-subtle: #eaeef2;
   --border-canvas: #e1e4e8;
 
-  /* Palette — Text */
+  /* Text */
   --text: #1f2328;
   --muted: #57606a;
   --muted-light: #8c959f;
+  --badge-muted-text: #57606a;
 
-  /* Palette — Brand & Semantic */
+  /* Header & Tabs */
+  --header-bg: #1f4e78;
+  --header-text: #ffffff;
+  --header-border: transparent;
+  --header-btn-bg: rgba(255, 255, 255, 0.16);
+  --header-btn-border: rgba(255, 255, 255, 0.30);
+  --header-btn-hover: rgba(255, 255, 255, 0.25);
+  --tab-hover-bg: rgba(255, 255, 255, 0.60);
+
+  /* Brand, Buttons & Semantic */
   --primary: #1f4e78;
   --primary-hover: #163a5a;
+  --btn-primary-bg: #1f4e78;
+  --btn-primary-hover: #163a5a;
   --on-primary: #ffffff;
+  --focus-ring: rgba(31, 78, 120, 0.35);
   --accent: #cf222e;
   --accent-bg: #ffebe9;
   --callout-bg: #eef6fc;
 
-  /* Palette — Match / Completeness Badges */
+  /* Match / Completeness Badges */
   --success-bg: #dafbe1;
   --success-border: #aceebb;
   --success-text: #116329;
   --info-bg: #ddf4ff;
   --info-text: #0969da;
+
+  /* 2D Structure Image Presentation */
+  --struct-img-bg: #ffffff;
+  --struct-img-filter: none;
+  --struct-img-blend: normal;
+
+  /* Interactive NMR Spectrum Canvas Palette */
+  --canvas-bg: #ffffff;
+  --canvas-plot-bg: #fcfdff;
+  --canvas-grid: #e6ebf1;
+  --canvas-axis: #8c959f;
+  --canvas-tick: #57606a;
+  --canvas-axis-title: #1f2328;
+  --canvas-solvent: #8c959f;
+  --canvas-trace: #1f4e78;
+  --canvas-trace-fill: rgba(31, 78, 120, 0.14);
+  --canvas-label-bg: #eef6fc;
+  --canvas-label-border: #1f4e78;
+  --canvas-label-text: #0a3069;
+  --canvas-match: #cf222e;
+  --canvas-match-fill: rgba(207, 34, 46, 0.24);
+  --canvas-match-label-bg: #ffebe9;
+  --canvas-match-label-border: #cf222e;
+  --canvas-match-label-text: #a40e26;
+  --canvas-zoom-fill: rgba(9, 105, 218, 0.18);
+  --canvas-zoom-border: #0969da;
 
   /* Typography */
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -65,7 +116,93 @@
   --backdrop: rgba(27, 31, 36, 0.58);
 }
 
-/* 2. Base & Reset
+/* 1b. Design Tokens — Dark Theme
+   -------------------------------------------------------------------------- */
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Surfaces & Borders */
+  --bg: #0d1117;
+  --surface: #161b22;
+  --surface-subtle: #1c2128;
+  --surface-muted: #1c2128;
+  --surface-alt: #131820;
+  --surface-hover: #262c36;
+  --surface-pill: #21262d;
+  --surface-chip: #1c2128;
+  --surface-box: #1c2128;
+  --input-bg: #0d1117;
+  --border: #30363d;
+  --border-subtle: #21262d;
+  --border-canvas: #30363d;
+
+  /* Text */
+  --text: #e6edf3;
+  --muted: #9198a1;
+  --muted-light: #6e7681;
+  --badge-muted-text: #b1bac4;
+
+  /* Header & Tabs */
+  --header-bg: #162638;
+  --header-text: #e6edf3;
+  --header-border: #2a3f57;
+  --header-btn-bg: rgba(255, 255, 255, 0.08);
+  --header-btn-border: rgba(255, 255, 255, 0.18);
+  --header-btn-hover: rgba(255, 255, 255, 0.16);
+  --tab-hover-bg: rgba(177, 186, 196, 0.10);
+
+  /* Brand, Buttons & Semantic */
+  --primary: #58a6ff;
+  --primary-hover: #79b8ff;
+  --btn-primary-bg: #2563a1;
+  --btn-primary-hover: #2f74ba;
+  --on-primary: #ffffff;
+  --focus-ring: rgba(88, 166, 255, 0.45);
+  --accent: #f85149;
+  --accent-bg: rgba(248, 81, 73, 0.16);
+  --callout-bg: rgba(56, 139, 253, 0.14);
+
+  /* Match / Completeness Badges */
+  --success-bg: rgba(46, 160, 67, 0.18);
+  --success-border: rgba(63, 185, 80, 0.42);
+  --success-text: #56d364;
+  --info-bg: rgba(56, 139, 253, 0.18);
+  --info-text: #79c0ff;
+
+  /* 2D Structure Image Presentation */
+  --struct-img-bg: transparent;
+  --struct-img-filter: invert(1) hue-rotate(180deg);
+  --struct-img-blend: lighten;
+
+  /* Interactive NMR Spectrum Canvas Palette */
+  --canvas-bg: #10151c;
+  --canvas-plot-bg: #0d1117;
+  --canvas-grid: #21262d;
+  --canvas-axis: #6e7681;
+  --canvas-tick: #9198a1;
+  --canvas-axis-title: #e6edf3;
+  --canvas-solvent: #8b949e;
+  --canvas-trace: #58a6ff;
+  --canvas-trace-fill: rgba(88, 166, 255, 0.18);
+  --canvas-label-bg: #162a42;
+  --canvas-label-border: #58a6ff;
+  --canvas-label-text: #cae1ff;
+  --canvas-match: #ff7b72;
+  --canvas-match-fill: rgba(255, 123, 114, 0.25);
+  --canvas-match-label-bg: #3b181b;
+  --canvas-match-label-border: #ff7b72;
+  --canvas-match-label-text: #ffdcd7;
+  --canvas-zoom-fill: rgba(88, 166, 255, 0.20);
+  --canvas-zoom-border: #58a6ff;
+
+  /* Elevation & Overlay */
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.32);
+  --shadow-header: 0 1px 4px rgba(0, 0, 0, 0.45);
+  --shadow-modal: 0 16px 40px rgba(0, 0, 0, 0.60);
+  --backdrop: rgba(1, 4, 9, 0.76);
+}
+
+/* 2. Base, Reset & Accessibility
    -------------------------------------------------------------------------- */
 * {
   box-sizing: border-box;
@@ -79,13 +216,48 @@ body {
   color: var(--text);
   line-height: 1.45;
   padding-bottom: env(safe-area-inset-bottom);
+  transition: background-color 0.18s ease, color 0.18s ease;
 }
 
-/* 3. Header
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+select option {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.info-modal-body code {
+  font-family: var(--font-mono);
+  background: var(--surface-pill);
+  color: var(--text);
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+  font-size: 0.88em;
+}
+
+.info-modal-body a {
+  color: var(--primary);
+  text-decoration: none;
+  word-break: break-all;
+}
+
+.info-modal-body a:hover {
+  text-decoration: underline;
+}
+
+/* 3. Header & Theme Toggle
    -------------------------------------------------------------------------- */
 header {
-  background: var(--primary);
-  color: var(--on-primary);
+  background: var(--header-bg);
+  color: var(--header-text);
+  border-bottom: 1px solid var(--header-border);
   padding: calc(12px + env(safe-area-inset-top)) 16px 12px 16px;
   display: flex;
   justify-content: space-between;
@@ -95,6 +267,7 @@ header {
   position: sticky;
   top: 0;
   z-index: 50;
+  transition: background-color 0.18s ease, border-color 0.18s ease;
 }
 
 header h1 {
@@ -107,23 +280,64 @@ header h1 {
 header .header-actions {
   display: flex;
   flex-shrink: 0;
+  align-items: center;
   gap: 6px;
 }
 
 header .header-actions button {
-  background: rgba(255, 255, 255, 0.16);
-  color: var(--on-primary);
-  border: 1px solid rgba(255, 255, 255, 0.3);
+  background: var(--header-btn-bg);
+  color: var(--header-text);
+  border: 1px solid var(--header-btn-border);
   padding: 7px 12px;
   min-height: 36px;
   border-radius: var(--radius-md);
   cursor: pointer;
   font-size: 0.85rem;
   font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
 }
 
 header .header-actions button:hover {
-  background: rgba(255, 255, 255, 0.25);
+  background: var(--header-btn-hover);
+}
+
+.theme-toggle svg {
+  flex-shrink: 0;
+}
+
+.theme-toggle .icon-sun {
+  display: none;
+}
+
+[data-theme="dark"] .theme-toggle .icon-moon {
+  display: none;
+}
+
+[data-theme="dark"] .theme-toggle .icon-sun {
+  display: block;
+}
+
+@media (max-width: 520px) {
+  header h1 {
+    font-size: 0.98rem;
+  }
+
+  .theme-toggle {
+    padding: 7px 9px;
+    min-width: 36px;
+  }
+
+  .theme-toggle .theme-label {
+    display: none;
+  }
+
+  header .header-actions button {
+    padding: 7px 10px;
+  }
 }
 
 /* 4. Layout & Mode Tabs
@@ -152,12 +366,12 @@ header .header-actions button:hover {
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   cursor: pointer;
   margin-bottom: -1px;
-  transition: color 0.12s, background 0.12s;
+  transition: color 0.12s, background-color 0.12s, border-color 0.12s;
 }
 
 .mode-tab:hover {
   color: var(--text);
-  background: rgba(255, 255, 255, 0.6);
+  background: var(--tab-hover-bg);
 }
 
 .mode-tab.active {
@@ -187,6 +401,7 @@ header .header-actions button:hover {
   gap: 10px;
   align-items: end;
   box-shadow: var(--shadow-card);
+  transition: background-color 0.18s ease, border-color 0.18s ease;
 }
 
 .field {
@@ -210,12 +425,18 @@ header .header-actions button:hover {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   font-size: 16px; /* Prevents iOS Safari auto-zoom on focus */
-  background: var(--surface);
+  background: var(--input-bg);
   color: var(--text);
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+
+.field input::placeholder,
+.deconv-textarea::placeholder {
+  color: var(--muted-light);
 }
 
 .btn-primary {
-  background: var(--primary);
+  background: var(--btn-primary-bg);
   color: var(--on-primary);
   border: none;
   min-height: 42px;
@@ -224,10 +445,11 @@ header .header-actions button:hover {
   font-size: 0.95rem;
   font-weight: 600;
   cursor: pointer;
+  transition: background-color 0.12s ease;
 }
 
 .btn-primary:hover {
-  background: var(--primary-hover);
+  background: var(--btn-primary-hover);
 }
 
 .btn-secondary {
@@ -240,6 +462,7 @@ header .header-actions button:hover {
   font-size: 0.9rem;
   font-weight: 500;
   cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
 }
 
 .btn-secondary:hover {
@@ -265,6 +488,7 @@ header .header-actions button:hover {
   border-radius: var(--radius-xl);
   padding: 14px;
   box-shadow: var(--shadow-card);
+  transition: background-color 0.18s ease, border-color 0.18s ease;
 }
 
 .deconv-filters {
@@ -290,7 +514,8 @@ header .header-actions button:hover {
   font-size: 15px;
   resize: vertical;
   color: var(--text);
-  background: var(--surface);
+  background: var(--input-bg);
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
 }
 
 .deconv-actions {
@@ -372,6 +597,7 @@ header .header-actions button:hover {
   border-radius: var(--radius-xl);
   overflow: hidden;
   box-shadow: var(--shadow-card);
+  transition: background-color 0.18s ease, border-color 0.18s ease;
 }
 
 .results-meta {
@@ -417,7 +643,7 @@ th {
 
 tbody tr {
   cursor: pointer;
-  transition: background 0.12s;
+  transition: background-color 0.12s;
 }
 
 tbody tr:hover,
@@ -439,7 +665,7 @@ tbody tr:active {
   font-size: 0.78rem;
   font-weight: 500;
   background: var(--surface-pill);
-  color: var(--muted);
+  color: var(--badge-muted-text);
   white-space: nowrap;
 }
 
@@ -511,6 +737,7 @@ tbody tr:active {
 
 .modal {
   background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: var(--radius-modal);
   max-width: 1060px;
   width: 100%;
@@ -539,11 +766,12 @@ tbody tr:active {
   margin: 0;
   font-size: 1.05rem;
   line-height: 1.3;
+  color: var(--text);
 }
 
 .modal-close {
-  background: var(--border-subtle);
-  border: none;
+  background: var(--surface-pill);
+  border: 1px solid transparent;
   width: 34px;
   height: 34px;
   border-radius: 50%;
@@ -554,6 +782,12 @@ tbody tr:active {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  transition: background-color 0.12s ease;
+}
+
+.modal-close:hover {
+  background: var(--surface-hover);
+  border-color: var(--border);
 }
 
 .modal-body {
@@ -622,7 +856,9 @@ tbody tr:active {
   max-width: 180px;
   max-height: 180px;
   object-fit: contain;
-  background: var(--surface);
+  background: var(--struct-img-bg);
+  filter: var(--struct-img-filter);
+  mix-blend-mode: var(--struct-img-blend);
   border-radius: var(--radius-sm);
 }
 
@@ -679,7 +915,14 @@ tbody tr:active {
   padding: 4px 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
+  background: var(--input-bg);
+  color: var(--text);
   font-size: 16px;
+}
+
+.spectrum-controls input[type="number"]:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .spectrum-controls label.chk-label {
@@ -693,6 +936,7 @@ tbody tr:active {
 .spectrum-controls input[type="checkbox"] {
   width: 18px;
   height: 18px;
+  accent-color: var(--btn-primary-bg);
 }
 
 .spectrum-btn-group {
@@ -707,10 +951,12 @@ tbody tr:active {
   padding: 6px 11px;
   border: 1px solid var(--border);
   background: var(--surface);
+  color: var(--text);
   border-radius: var(--radius-md);
   cursor: pointer;
   font-size: 0.84rem;
   font-weight: 500;
+  transition: background-color 0.12s ease;
 }
 
 .spectrum-controls button:hover,
@@ -735,7 +981,7 @@ tbody tr:active {
   height: 310px;
   border: 1px solid var(--border-canvas);
   border-radius: var(--radius-md);
-  background: var(--surface);
+  background: var(--canvas-bg);
   user-select: none;
   touch-action: none; /* Enables custom 1-finger pan & 2-finger pinch zoom */
 }
@@ -790,4 +1036,25 @@ canvas#nmrCanvas {
 
 .citation-strip a:hover {
   text-decoration: underline;
+}
+
+/* 10. Reduced Motion
+   -------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  body,
+  header,
+  .mode-tab,
+  .search-bar,
+  .deconv-card,
+  .results-card,
+  .field select,
+  .field input,
+  .deconv-textarea,
+  .btn-primary,
+  .btn-secondary,
+  .modal-close,
+  tbody tr,
+  .spectrum-controls button {
+    transition: none;
+  }
 }
